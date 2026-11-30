@@ -15,6 +15,7 @@ struct SettingsView: View {
         NavigationSplitView(columnVisibility: .constant(.all)) {
             List(SettingsTab.visibleCases, selection: $navigation.selectedTab) { tab in
                 Label(copy.title(for: tab), systemImage: tab.systemImage)
+                    .listItemTint(.monochrome)
                     .tag(tab)
             }
             .listStyle(.sidebar)

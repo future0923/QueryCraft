@@ -4,6 +4,7 @@ import os
 
 /// Platform storage behind iCloud sync (desktop SQLite, mobile JSON).
 protocol CloudSyncLocalStore: Sendable {
+    func prepareLocalChanges() async throws
     /// Current local value, or nil when it no longer exists locally.
     func value(for key: CloudSyncKey) async throws -> CloudSyncValue?
     /// Every syncable local item, used for the first upload.
@@ -12,6 +13,10 @@ protocol CloudSyncLocalStore: Sendable {
     /// edits. Saved queries whose connection is missing are returned so they
     /// can be retried after the connection arrives.
     func apply(_ changes: [CloudSyncRemoteChange]) async throws -> [CloudSyncSavedQuery]
+}
+
+extension CloudSyncLocalStore {
+    func prepareLocalChanges() async throws {}
 }
 
 protocol CloudSyncEngineRunning: Sendable {
@@ -83,6 +88,7 @@ actor CloudSyncEngine: CKSyncEngineDelegate, CloudSyncEngineRunning {
         if serialization == nil {
             engine.state.add(pendingDatabaseChanges: [.saveZone(CKRecordZone(zoneID: Self.zoneID))])
         }
+        try await local.prepareLocalChanges()
         if initialMerge {
             // Epoch timestamps make existing iCloud data win over the local
             // copy; real edits recorded meanwhile keep their own time.
@@ -118,6 +124,7 @@ actor CloudSyncEngine: CKSyncEngineDelegate, CloudSyncEngineRunning {
         guard let engine, await hasAccess(), self.engine === engine else { return }
         await report(.syncing)
         do {
+            try await local.prepareLocalChanges()
             try await engine.fetchChanges()
             guard await hasAccess(), self.engine === engine else { return }
             await queueLocalChanges()
@@ -293,30 +300,33 @@ actor CloudSyncEngine: CKSyncEngineDelegate, CloudSyncEngineRunning {
 
     private func applyFetched(modifications: [CKRecord], deletions: [CloudSyncKey]) async throws {
         var changes: [CloudSyncRemoteChange] = []
+        var versions: [CloudSyncKey: Int] = [:]
         for record in modifications {
             guard let key = CloudSyncKey(recordName: record.recordID.recordName) else { continue }
             try metadata.saveSystemFields(of: record)
-            if let pending = try metadata.outboxEntry(for: key),
-               pending.changedAt > CloudSyncRecordCoder.modifiedAt(of: record) {
+            let pending = try metadata.outboxEntry(for: key)
+            if let pending, pending.changedAt > CloudSyncRecordCoder.modifiedAt(of: record) {
                 continue // the newer local edit is uploaded instead
             }
             guard let value = try? CloudSyncRecordCoder.decode(record) else { continue }
             changes.append(.upsert(value))
+            versions[key] = pending?.version ?? 0
         }
         for key in deletions {
             try metadata.removeSystemFields(for: key)
             try metadata.removeDeferred(key)
-            if let pending = try metadata.outboxEntry(for: key),
-               !pending.isDeletion, pending.changedAt > Date(timeIntervalSince1970: 0) {
+            let pending = try metadata.outboxEntry(for: key)
+            if let pending, !pending.isDeletion, pending.changedAt > Date(timeIntervalSince1970: 0) {
                 continue // edited here after the other device deleted it
             }
             changes.append(.delete(key))
+            versions[key] = pending?.version ?? 0
         }
         guard !changes.isEmpty else { return }
         changes.sort { $0.key.entity.applyOrder < $1.key.entity.applyOrder }
         let deferred = try await local.apply(changes)
         for change in changes {
-            try metadata.completeOutbox(change.key, version: nil)
+            try metadata.completeOutbox(change.key, version: versions[change.key])
         }
         for query in deferred {
             try metadata.deferSavedQuery(query)

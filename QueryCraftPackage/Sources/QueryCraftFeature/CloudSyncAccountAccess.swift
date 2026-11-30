@@ -49,7 +49,9 @@ actor CloudSyncAccountClient: CloudSyncAccountProviding {
         static func configured(in bundle: Bundle = .main) -> Self? {
             guard let base = bundle.object(forInfoDictionaryKey: "QCLicenseAPIBaseURL") as? String,
                   let url = URL(string: base), url.scheme == "https",
-                  let container = bundle.object(forInfoDictionaryKey: "QCCloudSyncContainer") as? String,
+                  // Account access creates CKContainer too, so it must use the
+                  // same signature check as the sync engine before initialization.
+                  let container = CloudSyncController.bundleContainerIdentifier(in: bundle),
                   container.hasPrefix("iCloud."),
                   let environment = bundle.object(forInfoDictionaryKey: "QCCloudSyncEnvironment") as? String,
                   ["production", "development"].contains(environment),

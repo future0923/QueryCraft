@@ -62,6 +62,7 @@ def main():
         subprocess.run(['tar', '-xJf', str(clients[0]), '-C', str(client)], check=True)
         client_apps = list(client.rglob('QueryCraft.app'))
         assert len(client_apps) == 1, client_apps
+        subprocess.run([sys.executable, str(ROOT / 'scripts/check-direct-billing.py'), str(client_apps[0])], check=True)
         subprocess.run([sys.executable, str(ROOT / 'scripts/code-signing.py'), 'verify', str(client_apps[0])], check=True)
         subprocess.run([sys.executable, str(ROOT / 'scripts/notarize.py'), 'validate', str(client_apps[0])], check=True)
         subprocess.run(['spctl', '--assess', '--type', 'execute', str(client_apps[0])], check=True)

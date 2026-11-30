@@ -4,7 +4,7 @@
 Version/build-only edits never count as implementation changes. Published
 component tags provide independent baselines; --base provides an explicit baseline.
 """
-import argparse, fnmatch, json, re, subprocess
+import argparse, ast, fnmatch, json, re, subprocess
 from pathlib import Path
 ROOT=Path(__file__).resolve().parent.parent
 DRIVERS=['mysql','postgresql','doris','redis','elasticsearch','kafka','milvus']
@@ -15,7 +15,44 @@ def read(ref,path):
     try:return git('show',ref+':'+path)
     except subprocess.CalledProcessError:return ''
 def changes(base,head):return git('diff','--name-only',base,head).splitlines()
+def component_signing_source(text):
+    """Ignore the desktop-only CloudKit profile/sign entry point, not shared signing.
+
+    sign_code, verify, helper_source, identity and configuration still affect all
+    native distributions. Unknown/invalid Python remains a conservative change.
+    """
+    try: module=ast.parse(text)
+    except SyntaxError:return text
+    ignored_functions={'sign','checked_profile'}
+    ignored_globals={'PROFILE','PROFILE_ENTITLEMENTS','DISTRIBUTED_BUNDLE_ID'}
+    class DesktopProfilePrint(ast.NodeTransformer):
+        def visit_If(self,node):
+            self.generic_visit(node)
+            if ast.dump(node.test)==ast.dump(ast.parse("args.command == 'check-release'",mode='eval').body):
+                node.body=[statement for statement in node.body if not (
+                    isinstance(statement,ast.Expr) and isinstance(statement.value,ast.Call)
+                    and isinstance(statement.value.func,ast.Name) and statement.value.func.id=='print'
+                    and any(isinstance(call,ast.Call) and isinstance(call.func,ast.Name)
+                            and call.func.id=='checked_profile' for call in ast.walk(statement)))]
+            return node
+    nodes=[]
+    for node in module.body:
+        if isinstance(node,(ast.FunctionDef,ast.AsyncFunctionDef)) and node.name in ignored_functions:continue
+        if isinstance(node,(ast.Assign,ast.AnnAssign)):
+            targets=node.targets if isinstance(node,ast.Assign) else [node.target]
+            if all(isinstance(target,ast.Name) and target.id in ignored_globals for target in targets):continue
+        if isinstance(node,ast.FunctionDef) and node.name=='main':node=DesktopProfilePrint().visit(node)
+        nodes.append(node)
+    # shutil is only needed by the desktop profile copy. Retain it if shared
+    # code also uses it, so an import fix cannot silently alter plugin signing.
+    used={node.id for top in nodes for node in ast.walk(top) if isinstance(node,ast.Name)}
+    module.body=[node for node in nodes if not (isinstance(node,ast.Import)
+        and len(node.names)==1 and node.names[0].name=='shutil'
+        and node.names[0].asname is None and 'shutil' not in used)]
+    return ast.dump(module,include_attributes=False)
 def meaningful(base,head,path):
+    if path=='scripts/developer-id-signing.py':
+        return component_signing_source(read(base,path))!=component_signing_source(read(head,path))
     def normalize(text):
         return '\n'.join(line for line in text.splitlines() if not re.match(r'\s*(driver_version|driver_build)=',line))
     return normalize(read(base,path))!=normalize(read(head,path))
@@ -46,7 +83,8 @@ def plan(base,head,versions):
     components={}
     old=json.loads(read(base,'Components/versions.json') or '{}')
     for kind in versions:
-        touched=[p for p in paths if any(fnmatch.fnmatch(p,pattern) for pattern in component_paths(kind))]
+        touched=[p for p in paths if any(fnmatch.fnmatch(p,pattern) for pattern in component_paths(kind))
+                 and (p not in SIGNING_INPUTS or meaningful(base,head,p))]
         before=dict(old.get(kind,{}));after=dict(versions[kind])
         for key in ['version','build']:before.pop(key,None);after.pop(key,None)
         if kind in old and before!=after:touched.append('Components/versions.json:'+kind+'.compatibility')

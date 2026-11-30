@@ -33,6 +33,8 @@ final class MobileCloudSyncStore: CloudSyncLocalStore {
                 }
             }
             return nil
+        case .configuration:
+            return nil // macOS settings; leave the server record untouched.
         case .snippet:
             return SQLSnippetStore.shared.cloudSyncValue(id: key.id).map(CloudSyncValue.snippet)
         }
@@ -65,12 +67,14 @@ final class MobileCloudSyncStore: CloudSyncLocalStore {
                 queries.append(SavedQuery(id: value.id, connectionProfileID: value.connectionID,
                                           defaultDatabase: value.defaultDatabase, name: value.name, sql: value.sql,
                                           createdAt: value.createdAt, updatedAt: value.updatedAt))
+            case .upsert(.configuration): break
             case let .upsert(.snippet(value)): snippets.append(value)
             case let .upsert(.connectionGroup(value)): groups.append(value)
             case let .delete(key):
                 switch key.entity {
                 case .connection: deletedConnections.insert(key.id)
                 case .savedQuery: deletedQueries.insert(key.id)
+                case .configuration: break
                 case .snippet: deletedSnippets.append(key.id)
                 case .connectionGroup: deletedGroups.insert(key.id)
                 }

@@ -8,6 +8,9 @@ struct CloudSyncPurchaseSection: View {
     var onAccessChanged: () -> Void = {}
     @State private var action: Task<Void, Never>?
     @State private var licenseKey = ""
+    #if os(macOS)
+    @State private var websiteCheckout: CloudSyncWebsiteCheckout?
+    #endif
     @Environment(\.openURL) private var openURL
     private var copy: CloudSyncCopy { .current }
 
@@ -84,6 +87,12 @@ struct CloudSyncPurchaseSection: View {
                 #endif
             }
             #if os(macOS)
+            .sheet(item: $websiteCheckout) { checkout in
+                CloudSyncWebsiteCheckoutView(checkout: checkout, billing: billing)
+            }
+            .onChange(of: billing.awaitingWebsitePurchase) { _, awaiting in
+                if !awaiting { websiteCheckout = nil }
+            }
             .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
                 guard billing.awaitingWebsitePurchase else { return }
                 run { await billing.resumeAfterWebsiteCheckout() }
@@ -94,7 +103,15 @@ struct CloudSyncPurchaseSection: View {
 
     #if os(macOS)
     private func buyOnWebsite(_ plan: CloudSyncPlan) async {
-        if let url = await billing.websiteCheckout(plan) { openURL(url) }
+        guard let url = await billing.websiteCheckout(plan) else { return }
+        if url.scheme == "alipays" {
+            websiteCheckout = .init(url: url, plan: plan,
+                displayPrice: billing.websiteOptions.first { $0.plan == plan }?.displayPrice)
+        } else {
+            openURL(url) { accepted in
+                if !accepted { billing.websiteCheckoutOpenFailed() }
+            }
+        }
     }
     #endif
 

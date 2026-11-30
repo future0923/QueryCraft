@@ -32,8 +32,9 @@ extension MCPSettingsModel {
     }
 
     func persistSettingsPolicy() throws {
-        policy.ssh = try MCPPolicyStore(directory: directory).saveSettings(
-            policy, originalSSH: originalSSHPolicy, sshProfiles: sshProfiles).ssh
+        policy = try MCPPolicyStore(directory: directory).saveSettings(
+            policy, originalSSH: originalSSHPolicy, sshProfiles: sshProfiles, originalPolicy: originalSavedPolicy)
+        originalSavedPolicy = policy
         originalSSHPolicy = policy.ssh
         NotificationCenter.default.post(name: SSHConnectionService.settingsChanged, object: directory.path)
     }

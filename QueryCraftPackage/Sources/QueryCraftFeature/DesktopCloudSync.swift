@@ -28,11 +28,34 @@ public enum DesktopCloudSync {
                     database: database,
                     metadata: metadata,
                     credentials: credentials,
-                    snippets: { SQLSnippetStore.shared }
+                    snippets: { SQLSnippetStore.shared },
+                    configurations: configurationStore(metadata)
                 )
             },
             hasAccess: { await CloudSyncBilling.shared.checkAccess() }
         )
+    }
+
+    private static var configurationSync: DesktopCloudConfigurationSync?
+    private static var policyObserver: NSObjectProtocol?
+
+    private static func configurationStore(_ metadata: CloudSyncMetadataStore) -> DesktopCloudConfigurationSync {
+        if let configurationSync { return configurationSync }
+        let store = DesktopCloudConfigurationSync(metadata: metadata, preferences: .shared, policyStore: .init())
+        configurationSync = store
+        ApplicationPreferences.shared.onCloudConfigurationChange = {
+            // A failed capture is retried and surfaced by prepareLocalChanges.
+            try? store.capturePreferences()
+            controller.localDataChanged()
+        }
+        policyObserver = NotificationCenter.default.addObserver(forName: MCPPolicyStore.didChange, object: nil, queue: .main) { note in
+            guard note.object as? String == QueryCraftStorageLocation.applicationSupportDirectory.path else { return }
+            Task { @MainActor in
+                try? configurationSync?.prepare()
+                controller.localDataChanged()
+            }
+        }
+        return store
     }
 
     private static var outboxObservation: AnyDatabaseCancellable?
@@ -54,6 +77,7 @@ public enum DesktopCloudSync {
         }
         Task {
             if let metadata = try? await SQLiteApplicationDatabase.shared.cloudSyncMetadataStore() {
+                try? configurationStore(metadata).prepare()
                 // Writes from this process; MCP edits are picked up on the
                 // next activation or periodic sync.
                 outboxObservation = DatabaseRegionObservation(tracking: Table("cloudSyncOutbox"))

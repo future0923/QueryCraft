@@ -212,6 +212,7 @@ struct WorkspaceSidebar: View {
                                 Button(action: showDatabaseOverview) {
                                     Label(AppCopy.current.text("表、视图与查询", "Tables, Views & Queries"), systemImage: "list.bullet.rectangle")
                                 }
+                                .listItemTint(.monochrome)
                                 .buttonStyle(.plain)
                                 .padding(.vertical, 4)
                             }

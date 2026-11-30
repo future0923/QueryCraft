@@ -83,6 +83,7 @@ jobs:
         run: |
           python3 scripts/test-component-release-plan.py
           python3 scripts/test-release-artifact-plan.py
+          python3 scripts/test-direct-billing.py
           python3 scripts/test-ssh-distribution.py
           python3 scripts/test-update-archives.py
       - id: components

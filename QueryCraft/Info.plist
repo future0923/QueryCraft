@@ -40,7 +40,7 @@
 	<key>QCCloudKitAPIToken</key>
 	<string>477be17bc3e3227346d84f9413f4bc288be4b9180c9a3236c6771e51978f96cf</string>
 	<key>QCCloudSyncBillingMode</key>
-	<string>preview</string>
+	<string>direct</string>
 	<key>QCLicenseAPIBaseURL</key>
 	<string>https://querycraft.debug-tools.cc/api/v1/</string>
 	<key>QCDriverCatalogBaseURL</key>

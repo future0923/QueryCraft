@@ -8,6 +8,7 @@ struct WorkspaceSavedQueryRow: View {
 
     var body: some View {
         Label(query.name, systemImage: "doc.text")
+            .listItemTint(.monochrome)
             .lineLimit(1)
             .truncationMode(.middle)
             .frame(maxWidth: .infinity, alignment: .leading)

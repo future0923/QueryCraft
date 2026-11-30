@@ -153,6 +153,7 @@ struct MCPPolicy: Codable, Equatable, Sendable {
 
 /// Re-read on each request so other processes immediately see revocations.
 struct MCPPolicyStore: Sendable {
+    static let didChange = Notification.Name("QueryCraftMCPPolicyDidChange")
     let url: URL
     init(directory: URL = QueryCraftStorageLocation.applicationSupportDirectory) {
         url = directory.appending(path: "mcp-policy.json")
@@ -176,6 +177,12 @@ struct MCPPolicyStore: Sendable {
             try write(policy)
         }
     }
+    func withLockedPolicy(_ operation: (MCPPolicy) throws -> Void) throws {
+        try withLock { try operation(load()) }
+    }
+    /// Caller must hold withLockedPolicy's lock.
+    func writeLocked(_ policy: MCPPolicy) throws { try write(policy) }
+
     private func withLock(_ operation: () throws -> Void) throws {
         let directory = url.deletingLastPathComponent()
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
@@ -194,7 +201,7 @@ struct MCPPolicyStore: Sendable {
         }
     }
     /// One settings draft and save action, while retaining grants changed by another process.
-    func saveSettings(_ draft: MCPPolicy, originalSSH: MCPSSHPolicy?, sshProfiles: [SSHConnection]) throws -> MCPPolicy {
+    func saveSettings(_ draft: MCPPolicy, originalSSH: MCPSSHPolicy?, sshProfiles: [SSHConnection], originalPolicy: MCPPolicy? = nil) throws -> MCPPolicy {
         let root = url.deletingLastPathComponent()
         let accountLock = try MCPComponentLock(directory: root.appending(path: "SSHAccountOperations"))
         defer { withExtendedLifetime(accountLock) {} }
@@ -212,6 +219,7 @@ struct MCPPolicyStore: Sendable {
         }
         var saved = draft
         try update { current in
+            if let originalPolicy { saved = try MCPCloudConfiguration.rebase(draft: draft, original: originalPolicy, latest: current) }
             for id in edited {
                 guard SSHAccountAccess(id: id, policy: current) == SSHAccountAccess(id: id, policy: original) else {
                     throw MCPFailure(AppCopy.current.text("连接权限已在其他位置修改，请重新打开设置后再保存。", "Connection access changed elsewhere. Reopen settings before saving."))
@@ -234,5 +242,6 @@ struct MCPPolicyStore: Sendable {
         defer { try? handle.close(); try? FileManager.default.removeItem(at: temporary) }
         try handle.write(contentsOf: encoder.encode(policy)); try handle.synchronize()
         guard Darwin.rename(temporary.path, url.path) == 0 else { throw MCPFailure("Cannot atomically save MCP policy.") }
+        NotificationCenter.default.post(name: Self.didChange, object: url.deletingLastPathComponent().path)
     }
 }

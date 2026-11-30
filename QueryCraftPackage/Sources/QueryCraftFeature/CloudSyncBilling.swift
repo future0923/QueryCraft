@@ -265,7 +265,7 @@ final class CloudSyncBilling {
                 return nil
             }
             awaitingWebsitePurchase = true
-            message = CloudSyncCopy.current.websiteCheckoutOpened
+            message = url.scheme == "alipays" ? CloudSyncCopy.current.websiteCheckoutScan : CloudSyncCopy.current.websiteCheckoutOpened
             return url
         } catch is CancellationError {
             return nil
@@ -275,8 +275,14 @@ final class CloudSyncBilling {
         }
     }
 
+    func websiteCheckoutOpenFailed() {
+        guard awaitingWebsitePurchase else { return }
+        awaitingWebsitePurchase = false
+        message = CloudSyncCopy.current.websiteCheckoutFailed
+    }
+
     /// Called when the app becomes active after a website checkout. Payment
-    /// confirmation arrives by webhook a few seconds later, so check a few
+    /// confirmation can take a few seconds at the payment provider, so check a few
     /// times before leaving it to the manual "check" action.
     func resumeAfterWebsiteCheckout(attempts: Int = 5) async {
         guard awaitingWebsitePurchase else { return }

@@ -55,6 +55,7 @@ struct WorkspaceDatabaseObjectRow: View {
         } icon: {
             Image(systemName: iconSystemImage ?? selection.kind.systemImage)
         }
+            .listItemTint(.monochrome)
             .lineLimit(1)
             .truncationMode(.middle)
             .frame(maxWidth: .infinity, alignment: .leading)

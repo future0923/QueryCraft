@@ -52,6 +52,8 @@ MySQL 和 Doris 共用 `QueryCraftDrivers/MariaDBTransport` 动态库。该目�
 
 先运行核心测试并通过仓库的 `xcodebuildmcp` 流程编译主程序。共享页面变化要按 `AGENTS.md` 覆盖七类驱动的适用范围、公共模型、表数据页和 SQL 结果页；驱动变化要分别编译、打包并确认 Dev 实际加载了新包。加载中、空结果、失败重试、快速切换和重复刷新也要按规范验证。
 
+官网下载版收费同步必须通过 `python3 scripts/check-direct-billing.py QueryCraft/Info.plist`，构建后的 `.app` 及恢复使用的缓存客户端再次执行同一检查。禁止发布 `preview`、测试授权服务地址或 Development CloudKit 配置；本地数据库功能继续免费，`QCLicenseEnforcementEnabled` 保持关闭。配置检查不替代真实购买、跨设备权益、到期/退款及数据保留验收。Mac App Store 使用独立 target 的 `appStore` 模式与 `check-store-app.py` 门禁，不使用官网计费模式。
+
 ### 独立 MCP 与 Skill 发布检查
 
 主程序不得内置 MCP 安装包或 Skill 资源。主程序、MCP、Skill、SSH 插件及七类数据库驱动各自维护版本与发布决定。

@@ -40,9 +40,21 @@ python3 scripts/notarize.py /absolute/path/QueryCraft.app --log /absolute/path/a
 
 ## iCloud 同步
 
-容器为 `iCloud.io.github.future0923.QueryCraft`，Mac、iPhone、iPad 共用同一个私有数据库，同步连接配置、连接分组、保存的查询和代码片段。密码写入 CloudKit 加密字段 `secret`，由用户 iCloud 钥匙串中的密钥加密，Apple 无法读取。同步默认关闭，用户在设置中开启。
+容器为 `iCloud.io.github.future0923.QueryCraft`，Mac、iPhone、iPad 共用同一个私有数据库，同步连接配置、连接分组、保存的查询和代码片段。密码写入 CloudKit 加密字段 `secret`，随连接记录一起处理冲突与删除；本机钥匙串的访问授权仍需各设备自行完成。同步默认关闭，用户在设置中开启。
 
-数据结构以 `Config/CloudKitSchema.ckdb` 为准，2026-11-10 已导入 Development 并部署到 Production。新增字段时先修改该文件，在 CloudKit Console 的 Development 环境 Import Schema，再 Deploy Schema Changes 到 Production。Production 只能新增，不能删除或改类型。`CloudSyncTests` 会检查代码写入的每个字段都已在该文件中声明。
+2026-11-30 新增 Mac 间的应用偏好与 MCP 数据库授权同步（`Configuration`，加密 `payload`），已在 CloudKit Console 校验、导入 Development 并部署到 Production；部署差异只有新增此记录类型及其索引/权限。旧客户端忽略未知记录类型；iOS/iPadOS 保留既有连接、查询、片段同步，不应用 Mac 专属配置。
+
+配置按偏好项、连接授权、分组授权分别记录，沿用同一私有数据库、同步开关、付费/试用授权和最后写入冲突规则。首次只上传非默认设置，避免新 Mac 默认值抢占旧设备设置；后续显式恢复默认和撤销授权也会同步。MCP 包继续读取现有 `mcp-policy.json`，不要求更换协议或驱动。HTTP 地址/端口/token、SSH 授权、本机安装/启动状态、客户端注册与文件授权不参与同步；各 Mac 安装 MCP 并注册客户端后使用同步的数据库授权。打开中的 MCP 设置草稿保存时合并未修改的远端字段。
+
+2026-11-30 已在 Apple Silicon（macOS 27）与 Intel（macOS 26.3.1）安装 Developer ID 签名的本地 Release，使用同一 iCloud 账号实测偏好设置与 MCP 工具禁用策略的双向同步、撤销及重启后持久化。测试使用不存在的工具标记，不修改实际数据库工具的授权；结束后恢复偏好原值并清除标记，两端配置快照一致、待上传队列为空。同步、配置与授权相关 49 项测试通过，覆盖七类数据库连接授权及分组撤销；未执行实库查询。实测修复了 preview 模式独立自动调度导致手动拉取漏收的情况，所有计费模式统一使用控制器已有的前台、本地编辑与定时同步调度。证据在 `.build/cloud-configuration-two-macs/result.json`；本次仅本机安装，未公证或公开发布。
+
+数据结构以 `Config/CloudKitSchema.ckdb` 为准，原四类记录于 2026-11-10 部署，`Configuration` 于 2026-11-30 部署。新增字段时先修改该文件，在 CloudKit Console 的 Development 环境 Import Schema，再 Deploy Schema Changes 到 Production。Production 只能新增，不能删除或改类型。`CloudSyncTests` 会检查代码写入的每个字段都已在该文件中声明。
+
+2026-11-30 官网收费验收：官网 target 已切换为 `direct`，本地功能继续免费。CI 同时检查源码、构建包和恢复使用的缓存包，拒绝 `preview` 及沙盒授权服务地址。使用真实 iCloud 身份调用生产授权服务并通过客户端验签：当前测试账号无付费权益、未领取试用，正式计费检查返回无权限；月度、年度、永久三个购买方案可用。爱猹收控制台显示正式环境已开通、三个正式商品已上架，月度为 ¥3.90 / 1 个月。签名响应成功返回绑定当前账号的支付宝购买链接，不代表交易已完成。
+
+实际服务返回 `alipays://` 手机链接，本机没有对应桌面处理程序；Mac 已补充扫码付款弹窗与检查授权按钮，HTTPS 链接继续交给浏览器，打开失败不再报告成功。二维码编码服务端验签通过的原始链接，未改写账户或付款参数；只展示二维码不会授予权限。中英文、明暗模式隔离界面已检查，二维码精确解码与打开失败回归包含在 51 项同步/授权测试中，另有 5 项发布配置与 20 项发布恢复测试通过。
+
+用户本轮明确不进行真实付款，未领取试用、未变更线上授权或执行退款。正式计费候选包单独保留，已从构建目录启动供用户测试，未覆盖 `/Applications` 中的预览安装；真实付款后开通、跨设备付费权益、真实到期/退款以及公证发布仍未验收。此前 Apple 月度购买/恢复和爱猹收沙盒付款的通过记录见 [PAID_SYNC_PLAN.md](PAID_SYNC_PLAN.md)，本轮未复验；不能把这些沙盒结果当作正式交易或商店审核通过。商店独立门禁见 [app-store/README.md](app-store/README.md)。本轮证据位于 `.build/paid-sync-acceptance/`。七类数据库驱动与 Driver API 未改动，无需因此重新发布驱动。
 
 macOS 直接分发版使用 iCloud 需要嵌入描述文件：`Config/QueryCraft-DeveloperID.provisionprofile`（Developer ID 类型，含该容器，2044 年到期）和 `Config/DeveloperID.entitlements`（`icloud-container-environment=Production`）。`scripts/developer-id-signing.py` 只对正式包 `io.github.future0923.QueryCraft` 嵌入描述文件并使用这份 entitlements，签名前核对 Team、Bundle ID、容器和有效期；`.Dev` 包不带 iCloud。应用启动时会检查当前签名是否真的带有 iCloud entitlement，没有时同步入口显示不可用，不会崩溃。描述文件不含私钥，可以提交。
 

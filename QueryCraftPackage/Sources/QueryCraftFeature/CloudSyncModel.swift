@@ -1,4 +1,5 @@
 import CloudKit
+import CryptoKit
 import Foundation
 
 /// Values exchanged by iCloud sync. macOS and iOS keep their own local
@@ -10,6 +11,7 @@ enum CloudSyncEntity: String, CaseIterable, Codable, Sendable {
     case connection = "Connection"
     case savedQuery = "SavedQuery"
     case snippet = "Snippet"
+    case configuration = "Configuration"
 
     /// Parents are applied before children inside one fetched batch.
     var applyOrder: Int {
@@ -18,6 +20,7 @@ enum CloudSyncEntity: String, CaseIterable, Codable, Sendable {
         case .connection: 1
         case .savedQuery: 2
         case .snippet: 3
+        case .configuration: 4
         }
     }
 }
@@ -122,11 +125,26 @@ struct CloudSyncSnippet: Equatable, Sendable {
     var sortIndex: Int
 }
 
+/// Names are versioned and platform scoped. Unsupported settings are preserved
+/// by older clients, never interpreted as connections or user snippets.
+struct CloudSyncConfiguration: Equatable, Sendable {
+    var name: String
+    var payload: Data
+    var modifiedAt: Date = Date(timeIntervalSince1970: 0)
+
+    var id: UUID {
+        let bytes = Array(SHA256.hash(data: Data(("QueryCraft.Configuration." + name).utf8)).prefix(16))
+        return UUID(uuid: (bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5], bytes[6], bytes[7],
+                           bytes[8], bytes[9], bytes[10], bytes[11], bytes[12], bytes[13], bytes[14], bytes[15]))
+    }
+}
+
 enum CloudSyncValue: Equatable, Sendable {
     case connectionGroup(CloudSyncConnectionGroup)
     case connection(CloudSyncConnection)
     case savedQuery(CloudSyncSavedQuery)
     case snippet(CloudSyncSnippet)
+    case configuration(CloudSyncConfiguration)
 
     var key: CloudSyncKey {
         switch self {
@@ -134,6 +152,7 @@ enum CloudSyncValue: Equatable, Sendable {
         case let .connection(value): .init(entity: .connection, id: value.id)
         case let .savedQuery(value): .init(entity: .savedQuery, id: value.id)
         case let .snippet(value): .init(entity: .snippet, id: value.id)
+        case let .configuration(value): .init(entity: .configuration, id: value.id)
         }
     }
 }
@@ -204,6 +223,9 @@ enum CloudSyncRecordCoder {
             record["sql"] = query.sql as NSString
             record["createdAt"] = query.createdAt as NSDate
             record["updatedAt"] = query.updatedAt as NSDate
+        case let .configuration(value):
+            record["name"] = value.name as NSString
+            record.encryptedValues["payload"] = value.payload.base64EncodedString() as NSString
         case let .snippet(snippet):
             record["name"] = snippet.name as NSString
             record["trigger"] = snippet.trigger as NSString
@@ -243,6 +265,15 @@ enum CloudSyncRecordCoder {
         }
 
         switch key.entity {
+        case .configuration:
+            guard let encoded = record.encryptedValues["payload"] as? String,
+                  let payload = Data(base64Encoded: encoded), payload.count <= 512 * 1024 else {
+                throw CloudSyncRecordCodingError.missingField("payload")
+            }
+            let value = CloudSyncConfiguration(name: try string("name"), payload: payload,
+                                               modifiedAt: modifiedAt(of: record))
+            guard value.id == key.id else { throw CloudSyncRecordCodingError.invalidRecordName(key.recordName) }
+            return .configuration(value)
         case .connectionGroup:
             return .connectionGroup(.init(
                 id: key.id,

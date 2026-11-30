@@ -40,7 +40,7 @@ struct CloudSyncCopy: Sendable {
 
     var title: String { text("iCloud 同步", "iCloud Sync") }
     var syncHeadline: String { text("换台设备，接着工作", "Pick up on any device") }
-    var syncOverview: String { text("连接、密码、保存的查询与代码片段，在 Mac、iPhone 和 iPad 间同步。", "Sync connections, passwords, saved queries and snippets across Mac, iPhone and iPad.") }
+    var syncOverview: String { text("连接、密码、保存的查询与代码片段，在 Mac、iPhone 和 iPad 间同步；Mac 之间还同步应用设置与 MCP 数据库权限。", "Sync connections, passwords, saved queries and snippets across Mac, iPhone and iPad, plus app settings and MCP database permissions between Macs.") }
     var chooseSyncPlan: String { text("同步方案", "Sync Plans") }
     var trialShortTerms: String { text("同一 iCloud 账户共享试用，不自动扣款。到期仅暂停同步，本地功能永久免费。", "One trial across your iCloud devices. No automatic charge. Only sync pauses when it ends; local features stay free.") }
     var purchaseHelp: String { text("购买与授权", "Purchases and Access") }
@@ -55,8 +55,8 @@ struct CloudSyncCopy: Sendable {
     var toggle: String { text("通过 iCloud 同步", "Sync with iCloud") }
     var summary: String {
         text(
-            "连接配置、密码、保存的查询和代码片段会在你的 Mac、iPhone 和 iPad 之间自动同步。密码使用 iCloud 端到端加密保存。",
-            "Connections, passwords, saved queries and snippets sync automatically between your Mac, iPhone and iPad. Passwords are end-to-end encrypted in iCloud."
+            "连接配置、密码、保存的查询和代码片段会在你的 Mac、iPhone 和 iPad 之间自动同步。Mac 之间还会同步应用设置和 MCP 数据库权限；HTTP 密钥、SSH 权限与客户端安装各自保留在本机。密码使用 iCloud 端到端加密保存。",
+            "Connections, passwords, saved queries and snippets sync automatically between your Mac, iPhone and iPad. App settings and MCP database permissions also sync between Macs; HTTP credentials, SSH grants and client installations stay on each Mac. Passwords are end-to-end encrypted in iCloud."
         )
     }
     var syncNow: String { text("立即同步", "Sync Now") }
@@ -142,6 +142,9 @@ struct CloudSyncCopy: Sendable {
     func savings(_ percent: Int) -> String { text("省 \(percent)%", "Save \(percent)%") }
     var buyLicense: String { text("购买同步授权", "Buy a Sync License") }
     var websiteCheckoutOpened: String { text("已在浏览器打开付款页面。付款完成后回到 QueryCraft，会自动解锁当前 iCloud 账户。", "The payment page opened in your browser. Come back to QueryCraft after paying and this iCloud account unlocks automatically.") }
+    var websiteCheckoutScan: String { text("请用手机支付宝扫描二维码。付款后点「检查授权」，当前 iCloud 账户的其他设备也可使用。", "Scan the code with Alipay on your phone. After paying, choose Check Access. Other devices using this iCloud account can use the purchase too.") }
+    var websiteCheckoutTitle: String { text("支付宝扫码付款", "Pay with Alipay") }
+    var websiteCheckoutClose: String { text("关闭", "Close") }
     var websiteCheckoutFailed: String { text("暂时无法打开付款页面，请稍后重试。本地功能不受影响。", "The payment page couldn't be opened. Try again later. Local features are unaffected.") }
     var websitePaymentPending: String { text("还没有确认同步权益。若已付款，请稍后点「重试」，无需重复付款。", "Sync access has not been confirmed yet. If you have paid, tap Retry in a moment. Do not pay again.") }
     func websitePlanSubtitle(_ plan: CloudSyncPlan) -> String {

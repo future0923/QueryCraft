@@ -49,8 +49,8 @@ final class CloudSyncController {
     /// Creating a CKContainer without the matching entitlement terminates
     /// the app, so macOS also checks the running signature (local Dev and
     /// ad-hoc builds are not entitled).
-    nonisolated static func bundleContainerIdentifier() -> String? {
-        guard let identifier = Bundle.main.object(forInfoDictionaryKey: containerInfoKey) as? String,
+    nonisolated static func bundleContainerIdentifier(in bundle: Bundle = .main) -> String? {
+        guard let identifier = bundle.object(forInfoDictionaryKey: containerInfoKey) as? String,
               !identifier.isEmpty
         else { return nil }
         #if os(macOS)
@@ -79,10 +79,13 @@ final class CloudSyncController {
             try await CKContainer(identifier: $0).accountStatus() == .available
         },
         makeEngine: @escaping @Sendable (CloudSyncEngineDependencies) -> any CloudSyncEngineRunning = { input in
+            // Use the controller's foreground, local-edit and periodic schedule
+            // in every billing mode. Preview builds must exercise the same
+            // manual fetch path as direct/App Store builds, rather than racing
+            // CKSyncEngine's separate automatic scheduler.
             CloudSyncEngine(database: CKContainer(identifier: input.containerIdentifier).privateCloudDatabase,
                             metadata: input.metadata, local: input.local,
-                            report: input.report, hasAccess: input.hasAccess,
-                            automaticallySync: CloudSyncBillingMode.configured() == .preview)
+                            report: input.report, hasAccess: input.hasAccess)
         }
     ) {
         self.containerIdentifier = containerIdentifier.flatMap { $0.isEmpty ? nil : $0 }

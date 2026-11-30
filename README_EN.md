@@ -7,9 +7,15 @@
 QueryCraft brings connections, database objects, SQL documents, results, and
 data editing into focused workspaces while following native macOS conventions.
 
-Every feature in the current version is free and requires no purchase or
-license activation. QueryCraft's original source code is available under the
+Local features, including database operations, SQL editing and MCP, are free and
+require no purchase or license activation. Optional paid iCloud sync offers a
+30-day trial shared by the same iCloud account. Expiry pauses sync while keeping
+local data and features available. QueryCraft's original source code is available under the
 [GNU Affero General Public License v3.0](LICENSE).
+
+The paid direct-download candidate is undergoing release acceptance and has not
+been publicly released as a new version. See the [paid sync notes](docs/PAID_SYNC_PLAN.md)
+for sync scope, license-key activation and completed versus outstanding checks.
 
 ## Database support
 

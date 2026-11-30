@@ -30,6 +30,30 @@ class ReleasePlanTests(unittest.TestCase):
         result=self.result()
         self.assertEqual([k for k,v in result['components'].items() if v['changed']],['mcp'])
         self.assertFalse(any(v['changed'] for v in result['drivers'].values()))
+    def test_desktop_cloudkit_profile_does_not_republish_native_components(self):
+        path='scripts/developer-id-signing.py'
+        self.write(path,'def sign_code(path): pass\ndef sign(app): sign_code(app)\ndef main():\n if args.command == "check-release":\n  validate_release()\n')
+        self.commit();self.base=self.git('rev-parse','HEAD')
+        self.write(path,'import shutil\nPROFILE = "profile"\nPROFILE_ENTITLEMENTS = "entitlements"\nDISTRIBUTED_BUNDLE_ID = "app"\ndef sign_code(path): pass\ndef checked_profile(): return PROFILE\ndef sign(app):\n shutil.copyfile(checked_profile(), app)\n sign_code(app)\ndef main():\n if args.command == "check-release":\n  validate_release()\n  print("profile ready: " + str(checked_profile()))\n')
+        result=self.result()
+        self.assertFalse(any(v['changed'] for v in result['components'].values()))
+        self.assertFalse(any(v['changed'] for v in result['drivers'].values()))
+    def test_common_signer_change_still_republishes_all_native_components(self):
+        path='scripts/developer-id-signing.py'
+        self.write(path,'def sign_code(path): return "old"\ndef sign(app): pass\n')
+        self.commit();self.base=self.git('rev-parse','HEAD')
+        self.write(path,'def sign_code(path): return "new"\ndef sign(app): return "profile"\n')
+        result=self.result()
+        self.assertEqual([k for k,v in result['components'].items() if v['changed']],['mcp','ssh'])
+        self.assertTrue(all(v['changed'] for v in result['drivers'].values()))
+    def test_shared_shutil_import_is_not_ignored(self):
+        before='def sign_code(path): shutil.copyfile(path, "destination")\n'
+        self.assertNotEqual(PLAN.component_signing_source(before),PLAN.component_signing_source('import shutil\n'+before))
+    def test_invalid_signer_change_is_conservative(self):
+        path='scripts/developer-id-signing.py'
+        self.write(path,'not valid python here')
+        result=self.result()
+        self.assertTrue(all(v['changed'] for v in result['drivers'].values()))
     def test_settings_only_does_not_release_mcp_skill_or_drivers(self):
         self.write('QueryCraftPackage/Sources/QueryCraftFeature/MCPSettingsPane.swift','struct Settings {}')
         result=self.result();self.assertFalse(any(item['changed'] for item in result['components'].values()));self.assertFalse(any(item['changed'] for item in result['drivers'].values()))

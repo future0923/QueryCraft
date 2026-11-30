@@ -33,6 +33,7 @@ final class MCPSettingsModel {
     var profiles: [ConnectionProfile] = []
     var sshProfiles: [SSHConnection] = []
     var originalSSHPolicy: MCPSSHPolicy?
+    var originalSavedPolicy: MCPPolicy?
     var groups: [ConnectionGroup] = []
     var installedVersion: String?
     var availableVersion: String?
@@ -190,6 +191,7 @@ final class MCPSettingsModel {
             async let path = installation.executableURL.path
             let (snapshot, executable) = try await (loaded, path)
             try Task.checkCancellation()
+            originalSavedPolicy = snapshot.policy
             policy = snapshot.policy; profiles = snapshot.connections.profiles; groups = snapshot.connections.groups
             sshProfiles = snapshot.sshProfiles; originalSSHPolicy = snapshot.policy.ssh
             self.executable = executable
@@ -325,6 +327,15 @@ final class MCPSettingsModel {
             status = AppCopy.current.text("Skill 已更新，重新打开客户端后生效", "Skill updated; reopen your client to load it")
         } catch { skillError = error.localizedDescription }
     }
+    func reloadSyncedPermissions() {
+        guard didLoad, let originalSavedPolicy else { return }
+        do {
+            let current = try store.load()
+            policy = try MCPCloudConfiguration.rebase(draft: policy, original: originalSavedPolicy, latest: current)
+            self.originalSavedPolicy = current
+        } catch { self.error = error.localizedDescription }
+    }
+
     func save() {
         guard didLoad else { return }
         do { captureQueryTimeout(); try persistSettingsPolicy(); error = nil; status = AppCopy.current.text("已保存；权限立即生效，HTTP 监听地址变更需重启服务", "Saved; permissions apply immediately. Restart HTTP to apply listening address changes.") }

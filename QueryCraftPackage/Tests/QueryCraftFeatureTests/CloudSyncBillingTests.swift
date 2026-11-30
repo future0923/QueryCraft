@@ -3,6 +3,7 @@ import Foundation
 import GRDB
 import Testing
 #if os(macOS)
+import Vision
 @testable import QueryCraftFeature
 #else
 @testable import QueryCraftMobileProof
@@ -11,6 +12,63 @@ import Testing
 @MainActor
 struct CloudSyncBillingTests {
     private let now = Date(timeIntervalSince1970: 1_800_000_000)
+
+    #if os(macOS)
+    @Test func alipayCheckoutProducesScannableExactURLAndNoPaidGrant() async throws {
+        let url = try #require(URL(string: "alipays://platformapi/startapp?appId=fixture&page=checkout%3Faccount%3D" + String(repeating: "a", count: 64)))
+        let image = try #require(CloudSyncWebsiteCheckout.qrCode(for: url))
+        let request = VNDetectBarcodesRequest()
+        request.symbologies = [.qr]
+        try VNImageRequestHandler(cgImage: image).perform([request])
+        #expect(request.results?.first?.payloadStringValue == url.absoluteString)
+        #expect(CloudSyncWebsiteCheckout.qrCode(for: URL(string: "https://untrusted.invalid/pay")!) == nil)
+        let account = WebsiteCheckoutFixture()
+        await account.setCheckoutURL(url)
+        let billing = CloudSyncBilling(mode: .direct, store: PurchaseFixture(), account: account)
+        #expect(await billing.websiteCheckout(.monthly) == url)
+        #expect(billing.message == CloudSyncCopy.current.websiteCheckoutScan)
+        #expect(!billing.hasAccess)
+        #expect(CloudSyncCopy(isChinese: false).websiteCheckoutScan.contains("Alipay"))
+    }
+    #endif
+
+    @Test func failedBrowserLaunchDoesNotClaimCheckoutOpenedOrRevokeAccess() async {
+        let billing = CloudSyncBilling(mode: .direct, store: PurchaseFixture(), account: WebsiteCheckoutFixture(),
+            directGrant: { .init(source: .directLicense, plan: .perpetual, expiresAt: nil) })
+        await billing.refresh()
+        _ = await billing.websiteCheckout(.monthly)
+        billing.websiteCheckoutOpenFailed()
+        #expect(!billing.awaitingWebsitePurchase)
+        #expect(billing.message == CloudSyncCopy.current.websiteCheckoutFailed)
+        #expect(billing.hasAccess)
+    }
+
+    #if os(macOS)
+    @Test func accountConfigurationRequiresRuntimeCloudEntitlement() throws {
+        // A complete Info.plist alone must not create CKContainer in an ad-hoc
+        // Dev app. Opening the settings pane initializes the billing singleton.
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString + ".bundle")
+        let contents = directory.appendingPathComponent("Contents")
+        try FileManager.default.createDirectory(at: contents, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let info: [String: Any] = [
+            "CFBundleIdentifier": "test.querycraft.cloud-configuration",
+            "QCLicenseAPIBaseURL": "https://example.invalid/api/v1/",
+            "QCCloudSyncContainer": "iCloud.test.querycraft.unentitled",
+            "QCCloudSyncEnvironment": "production",
+            "QCCloudKitAPIToken": "fixture-token",
+            "QCLicensePublicKey": Data(repeating: 1, count: 32).base64EncodedString(),
+        ]
+        try PropertyListSerialization.data(fromPropertyList: info, format: .xml, options: 0)
+            .write(to: contents.appendingPathComponent("Info.plist"))
+        let bundle = try #require(Bundle(url: directory))
+        #expect(bundle.object(forInfoDictionaryKey: "QCCloudSyncContainer") as? String
+                == "iCloud.test.querycraft.unentitled")
+        #expect(CloudSyncController.bundleContainerIdentifier(in: bundle) == nil)
+        #expect(CloudSyncAccountClient.Configuration.configured(in: bundle) == nil)
+    }
+    #endif
 
     @Test func purchaseRequiresAccountPreflightAndPassesStableToken() async {
         let store = PurchaseFixture()
@@ -595,6 +653,8 @@ private actor BridgeFixture: CloudSyncAccountProviding {
 }
 
 private actor WebsiteCheckoutFixture: CloudSyncAccountProviding {
+    var checkoutURL = URL(string: "https://pay.watcha.cn/ch_test")!
+    func setCheckoutURL(_ url: URL) { checkoutURL = url }
     var plans: [CloudSyncPlan] = []
     var statusChecks = 0
     var paidAfter: Int?
@@ -614,6 +674,6 @@ private actor WebsiteCheckoutFixture: CloudSyncAccountProviding {
     func checkout(_ plan: CloudSyncPlan) async throws -> CloudSyncAccountSnapshot {
         if fails { throw CloudSyncAccountError.unavailable }
         plans.append(plan)
-        return .init(grants: [], trialExpiresAt: nil, checkoutURL: URL(string: "https://pay.watcha.cn/ch_test"), websitePrices: prices)
+        return .init(grants: [], trialExpiresAt: nil, checkoutURL: checkoutURL, websitePrices: prices)
     }
 }

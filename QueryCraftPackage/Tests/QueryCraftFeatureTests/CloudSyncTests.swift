@@ -247,6 +247,7 @@ struct CloudSyncTests {
             .savedQuery(.init(id: id, connectionID: id, defaultDatabase: "d", name: "q", sql: "SELECT 1",
                               createdAt: .now, updatedAt: .now)),
             .snippet(.init(id: id, name: "n", trigger: "t", content: "c", isEnabled: true, sortIndex: 1)),
+            .configuration(.init(name: "mac.mcp.v1.enabled", payload: Data("true".utf8))),
         ]
         for value in values {
             let record = CKRecord(recordType: value.key.entity.rawValue, recordID: value.key.recordID(zoneID: zone))

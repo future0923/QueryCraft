@@ -9,8 +9,11 @@ public final class ApplicationPreferences {
         appliesApplicationAppearance: true
     )
 
+    @ObservationIgnored var onCloudConfigurationChange: (() -> Void)?
+
     var applicationLanguage: ApplicationLanguage {
         didSet {
+            defer { onCloudConfigurationChange?() }
             defaults.set(
                 applicationLanguage.rawValue,
                 forKey: Key.applicationLanguage
@@ -21,12 +24,14 @@ public final class ApplicationPreferences {
 
     var startupBehavior: ApplicationStartupBehavior {
         didSet {
+            defer { onCloudConfigurationChange?() }
             defaults.set(startupBehavior.rawValue, forKey: Key.startupBehavior)
         }
     }
 
     var appearance: ApplicationAppearance {
         didSet {
+            defer { onCloudConfigurationChange?() }
             defaults.set(appearance.rawValue, forKey: Key.appearance)
             applyApplicationAppearance()
         }
@@ -34,6 +39,7 @@ public final class ApplicationPreferences {
 
     var automaticallyChecksForUpdates: Bool {
         didSet {
+            defer { onCloudConfigurationChange?() }
             defaults.set(
                 automaticallyChecksForUpdates,
                 forKey: Key.automaticallyChecksForUpdates
@@ -43,6 +49,7 @@ public final class ApplicationPreferences {
 
     var editorColors: EditorColorSettings {
         didSet {
+            defer { onCloudConfigurationChange?() }
             if let data = try? JSONEncoder().encode(editorColors) {
                 defaults.set(data, forKey: Key.editorColors)
             }
@@ -51,13 +58,16 @@ public final class ApplicationPreferences {
 
     var editorThemes: [SavedEditorTheme] {
         didSet {
+            defer { onCloudConfigurationChange?() }
             if let data = try? JSONEncoder().encode(editorThemes) {
                 defaults.set(data, forKey: Key.editorThemes)
             }
         }
     }
     var editorANSIQuoteConnections: Set<String> {
-        didSet { defaults.set(Array(editorANSIQuoteConnections).sorted(), forKey: Key.editorANSIQuoteConnections) }
+        didSet {
+            defer { onCloudConfigurationChange?() }
+            defaults.set(Array(editorANSIQuoteConnections).sorted(), forKey: Key.editorANSIQuoteConnections) }
     }
 
     func sqlHighlightContext(for configuration: DatabaseConnectionConfiguration) -> SQLHighlightContext {
@@ -67,12 +77,14 @@ public final class ApplicationPreferences {
 
     var editorFontFamily: String {
         didSet {
+            defer { onCloudConfigurationChange?() }
             defaults.set(editorFontFamily, forKey: Key.editorFontFamily)
         }
     }
 
     var editorFontSize: Double {
         didSet {
+            defer { onCloudConfigurationChange?() }
             let validValue = Self.clamped(
                 editorFontSize.rounded(),
                 to: 11...18
@@ -87,12 +99,14 @@ public final class ApplicationPreferences {
 
     var dataGridFontFamily: String {
         didSet {
+            defer { onCloudConfigurationChange?() }
             defaults.set(dataGridFontFamily, forKey: Key.dataGridFontFamily)
         }
     }
 
     var dataGridFontSize: Double {
         didSet {
+            defer { onCloudConfigurationChange?() }
             let validValue = Self.clamped(
                 dataGridFontSize.rounded(),
                 to: 11...18
@@ -107,6 +121,7 @@ public final class ApplicationPreferences {
 
     var editorIndentationStyle: EditorIndentationStyle {
         didSet {
+            defer { onCloudConfigurationChange?() }
             defaults.set(
                 editorIndentationStyle.rawValue,
                 forKey: Key.editorIndentationStyle
@@ -116,6 +131,7 @@ public final class ApplicationPreferences {
 
     var editorIndentationWidth: Int {
         didSet {
+            defer { onCloudConfigurationChange?() }
             guard Self.supportedIndentationWidths.contains(
                 editorIndentationWidth
             ) else {
@@ -131,6 +147,7 @@ public final class ApplicationPreferences {
 
     var editorCompletionKey: EditorCompletionKey {
         didSet {
+            defer { onCloudConfigurationChange?() }
             defaults.set(
                 editorCompletionKey.rawValue,
                 forKey: Key.editorCompletionKey
@@ -140,18 +157,21 @@ public final class ApplicationPreferences {
 
     var sqlKeywordCase: SQLKeywordCase {
         didSet {
+            defer { onCloudConfigurationChange?() }
             defaults.set(sqlKeywordCase.rawValue, forKey: Key.sqlKeywordCase)
         }
     }
 
     var queryTimeout: QueryTimeoutOption {
         didSet {
+            defer { onCloudConfigurationChange?() }
             defaults.set(queryTimeout.rawValue, forKey: Key.queryTimeout)
         }
     }
 
     var queryResultRowLimit: QueryResultRowLimit {
         didSet {
+            defer { onCloudConfigurationChange?() }
             defaults.set(
                 queryResultRowLimit.rawValue,
                 forKey: Key.queryResultRowLimit
@@ -161,6 +181,7 @@ public final class ApplicationPreferences {
 
     var confirmsDangerousSQL: Bool {
         didSet {
+            defer { onCloudConfigurationChange?() }
             defaults.set(
                 confirmsDangerousSQL,
                 forKey: Key.confirmsDangerousSQL
@@ -170,12 +191,14 @@ public final class ApplicationPreferences {
 
     var tableDataPageSize: Int {
         didSet {
+            defer { onCloudConfigurationChange?() }
             defaults.set(tableDataPageSize, forKey: Key.tableDataPageSize)
         }
     }
 
     var usesAlternatingTableRows: Bool {
         didSet {
+            defer { onCloudConfigurationChange?() }
             defaults.set(
                 usesAlternatingTableRows,
                 forKey: Key.usesAlternatingTableRows
@@ -184,25 +207,33 @@ public final class ApplicationPreferences {
     }
 
     var showsSQLColumnComments: Bool {
-        didSet { defaults.set(showsSQLColumnComments, forKey: Key.showsSQLColumnComments) }
+        didSet {
+            defer { onCloudConfigurationChange?() }
+            defaults.set(showsSQLColumnComments, forKey: Key.showsSQLColumnComments) }
     }
 
     var showsSQLInspectorColumnComments: Bool {
-        didSet { defaults.set(showsSQLInspectorColumnComments, forKey: Key.showsSQLInspectorColumnComments) }
+        didSet {
+            defer { onCloudConfigurationChange?() }
+            defaults.set(showsSQLInspectorColumnComments, forKey: Key.showsSQLInspectorColumnComments) }
     }
 
     var showsSQLColumnTypes: Bool {
-        didSet { defaults.set(showsSQLColumnTypes, forKey: Key.showsSQLColumnTypes) }
+        didSet {
+            defer { onCloudConfigurationChange?() }
+            defaults.set(showsSQLColumnTypes, forKey: Key.showsSQLColumnTypes) }
     }
 
     var formatsTimestamps: Bool {
         didSet {
+            defer { onCloudConfigurationChange?() }
             defaults.set(formatsTimestamps, forKey: Key.formatsTimestamps)
         }
     }
 
     var tableNullDisplayStyle: TableNullDisplayStyle {
         didSet {
+            defer { onCloudConfigurationChange?() }
             defaults.set(
                 tableNullDisplayStyle.rawValue,
                 forKey: Key.tableNullDisplayStyle
@@ -212,6 +243,7 @@ public final class ApplicationPreferences {
 
     var tableEmptyStringDisplayStyle: TableEmptyStringDisplayStyle {
         didSet {
+            defer { onCloudConfigurationChange?() }
             defaults.set(
                 tableEmptyStringDisplayStyle.rawValue,
                 forKey: Key.tableEmptyStringDisplayStyle
@@ -221,6 +253,7 @@ public final class ApplicationPreferences {
 
     var copyIncludesColumnNames: Bool {
         didSet {
+            defer { onCloudConfigurationChange?() }
             defaults.set(
                 copyIncludesColumnNames,
                 forKey: Key.copyIncludesColumnNames
@@ -230,6 +263,7 @@ public final class ApplicationPreferences {
 
     var automaticallyResolvesVisibleRedisKeyTypes: Bool {
         didSet {
+            defer { onCloudConfigurationChange?() }
             defaults.set(
                 automaticallyResolvesVisibleRedisKeyTypes,
                 forKey: Key.automaticallyResolvesVisibleRedisKeyTypes
@@ -239,6 +273,7 @@ public final class ApplicationPreferences {
 
     var redisVisibleKeyTypeBatchSize: Int {
         didSet {
+            defer { onCloudConfigurationChange?() }
             guard Self.supportedRedisVisibleKeyTypeBatchSizes.contains(
                 redisVisibleKeyTypeBatchSize
             ) else {
@@ -254,6 +289,7 @@ public final class ApplicationPreferences {
 
     var dataExport: WorkspaceDataExportPreferences {
         didSet {
+            defer { onCloudConfigurationChange?() }
             guard dataExport.isValid else {
                 dataExport = oldValue
                 return
@@ -543,6 +579,39 @@ public final class ApplicationPreferences {
     ) -> T {
         min(max(value, range.lowerBound), range.upperBound)
     }
+
+    static let cloudPreferences: [CloudPreference<ApplicationPreferences>] = [
+        .raw("mac.preferences.v1.applicationLanguage", \.applicationLanguage),
+        .raw("mac.preferences.v1.startupBehavior", \.startupBehavior),
+        .raw("mac.preferences.v1.appearance", \.appearance),
+        .value("mac.preferences.v1.automaticallyChecksForUpdates", \.automaticallyChecksForUpdates),
+        .value("mac.preferences.v1.editorColors", \.editorColors),
+        .value("mac.preferences.v1.editorThemes", \.editorThemes),
+        .strings("mac.preferences.v1.editorANSIQuoteConnections", \.editorANSIQuoteConnections),
+        .value("mac.preferences.v1.editorFontFamily", \.editorFontFamily),
+        .value("mac.preferences.v1.editorFontSize", \.editorFontSize),
+        .value("mac.preferences.v1.dataGridFontFamily", \.dataGridFontFamily),
+        .value("mac.preferences.v1.dataGridFontSize", \.dataGridFontSize),
+        .raw("mac.preferences.v1.editorIndentationStyle", \.editorIndentationStyle),
+        .value("mac.preferences.v1.editorIndentationWidth", \.editorIndentationWidth),
+        .raw("mac.preferences.v1.editorCompletionKey", \.editorCompletionKey),
+        .raw("mac.preferences.v1.sqlKeywordCase", \.sqlKeywordCase),
+        .raw("mac.preferences.v1.queryTimeout", \.queryTimeout),
+        .raw("mac.preferences.v1.queryResultRowLimit", \.queryResultRowLimit),
+        .value("mac.preferences.v1.confirmsDangerousSQL", \.confirmsDangerousSQL),
+        .value("mac.preferences.v1.tableDataPageSize", \.tableDataPageSize),
+        .value("mac.preferences.v1.usesAlternatingTableRows", \.usesAlternatingTableRows),
+        .value("mac.preferences.v1.showsSQLColumnComments", \.showsSQLColumnComments),
+        .value("mac.preferences.v1.showsSQLInspectorColumnComments", \.showsSQLInspectorColumnComments),
+        .value("mac.preferences.v1.showsSQLColumnTypes", \.showsSQLColumnTypes),
+        .value("mac.preferences.v1.formatsTimestamps", \.formatsTimestamps),
+        .raw("mac.preferences.v1.tableNullDisplayStyle", \.tableNullDisplayStyle),
+        .raw("mac.preferences.v1.tableEmptyStringDisplayStyle", \.tableEmptyStringDisplayStyle),
+        .value("mac.preferences.v1.copyIncludesColumnNames", \.copyIncludesColumnNames),
+        .value("mac.preferences.v1.automaticallyResolvesVisibleRedisKeyTypes", \.automaticallyResolvesVisibleRedisKeyTypes),
+        .value("mac.preferences.v1.redisVisibleKeyTypeBatchSize", \.redisVisibleKeyTypeBatchSize),
+        .value("mac.preferences.v1.dataExport", \.dataExport),
+    ]
 
     private enum Key {
         static let dataExport = "preferences.data.export"

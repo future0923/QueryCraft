@@ -121,6 +121,7 @@ if [[ "${CI:-false}" == "true" ]]; then
     python3 "$project_root/scripts/code-signing.py" check-release
 fi
 python3 "$project_root/scripts/code-signing.py" check
+python3 "$project_root/scripts/check-direct-billing.py" "$project_root/QueryCraft/Info.plist"
 export QUERYCRAFT_NOTARIZE="${QUERYCRAFT_NOTARIZE:-true}"
 if [[ "${CI:-false}" == "true" && "$QUERYCRAFT_NOTARIZE" != "true" ]]; then
     echo "CI release artifacts must be notarized." >&2; exit 65
@@ -362,6 +363,7 @@ if [[ "$build_drivers" == "true" ]]; then
 fi
 
 if [[ "$build_client" == "true" ]]; then
+    python3 "$project_root/scripts/check-direct-billing.py" "$app_path"
     prepare_release_app "$app_path"
     verify_release_app "$app_path"
     dmg_path="$output_directory/QueryCraft-$release_version-$architecture.dmg"

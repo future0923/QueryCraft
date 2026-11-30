@@ -72,7 +72,10 @@ struct MCPSettingsPane: View {
         }
         .font(MCPSettingsType.body)
         .controlSize(.regular)
-        .task { await model.activate() }
+        .task { await model.activate(); model.reloadSyncedPermissions() }
+        .onReceive(NotificationCenter.default.publisher(for: .cloudSyncDidApplyRemoteChanges)) { _ in
+            model.reloadSyncedPermissions()
+        }
         .fileImporter(isPresented: $choosingSkillFolder, allowedContentTypes: [.folder]) { result in
             do {
                 let url = try result.get()

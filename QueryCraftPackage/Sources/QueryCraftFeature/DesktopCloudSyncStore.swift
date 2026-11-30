@@ -11,6 +11,12 @@ struct DesktopCloudSyncStore: CloudSyncLocalStore {
     let credentials: any CredentialStore
     let snippets: @MainActor @Sendable () -> SQLSnippetStore
 
+    var configurations: DesktopCloudConfigurationSync? = nil
+
+    func prepareLocalChanges() async throws {
+        try await configurations?.prepare()
+    }
+
     func value(for key: CloudSyncKey) async throws -> CloudSyncValue? {
         switch key.entity {
         case .connectionGroup:
@@ -25,6 +31,8 @@ struct DesktopCloudSyncStore: CloudSyncLocalStore {
             return try await database.read { db in try SavedQuery.fetchOne(db, key: key.id) }
                 .map { .savedQuery(.init(id: $0.id, connectionID: $0.connectionProfileID, defaultDatabase: $0.defaultDatabase,
                                          name: $0.name, sql: $0.sql, createdAt: $0.createdAt, updatedAt: $0.updatedAt)) }
+        case .configuration:
+            return try await configurations?.value(for: key.id).map(CloudSyncValue.configuration)
         case .snippet:
             return await MainActor.run { snippets().cloudSyncValue(id: key.id) }.map(CloudSyncValue.snippet)
         }
@@ -40,10 +48,15 @@ struct DesktopCloudSyncStore: CloudSyncLocalStore {
                 + queries.map { CloudSyncKey(entity: .savedQuery, id: $0) }
         }
         let snippetIDs = await MainActor.run { snippets().snippets.map(\.id) }
-        return stored + snippetIDs.map { CloudSyncKey(entity: .snippet, id: $0) }
+        let configurationKeys = try await configurations?.keys() ?? []
+        return stored + snippetIDs.map { CloudSyncKey(entity: .snippet, id: $0) } + configurationKeys
     }
 
     func apply(_ changes: [CloudSyncRemoteChange]) async throws -> [CloudSyncSavedQuery] {
+        try await configurations?.apply(changes.compactMap {
+            if case let .upsert(.configuration(value)) = $0 { return value }
+            return nil
+        })
         let outcome = try await database.write { db in
             try withCloudSyncTriggersSuppressed(db) { try Self.applyRows(changes, in: db) }
         }
@@ -169,7 +182,7 @@ struct DesktopCloudSyncStore: CloudSyncLocalStore {
                     }
                 case .savedQuery:
                     _ = try SavedQuery.deleteOne(db, key: key.id)
-                case .snippet:
+                case .snippet, .configuration:
                     break
                 }
             case let .upsert(.connectionGroup(group)):
@@ -204,7 +217,7 @@ struct DesktopCloudSyncStore: CloudSyncLocalStore {
                 }
                 try SavedQuery(id: query.id, connectionProfileID: query.connectionID, defaultDatabase: query.defaultDatabase,
                                name: name, sql: query.sql, createdAt: query.createdAt, updatedAt: query.updatedAt).save(db)
-            case .upsert(.snippet):
+            case .upsert(.snippet), .upsert(.configuration):
                 break
             }
         }
