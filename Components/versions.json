@@ -1,8 +1,8 @@
 {
   "mcp": {
-    "version": "0.1.6",
-    "build": "7",
-    "minimumAppVersion": "0.1.16",
+    "version": "0.1.7",
+    "build": "8",
+    "minimumAppVersion": "0.1.17",
     "driverAPI": 5,
     "storageAPI": 1,
     "credentialAPI": 1,

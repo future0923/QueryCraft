@@ -18,7 +18,7 @@ git clone git@github.com:future0923/QueryCraftMacOS.git QueryCraft
 - 客户端签名与 iOS 工程：`docs/APPLE_DISTRIBUTION.md`；Mac 商店生成、内置组件、归档与检查：`QueryCraftStore/README.md`。
 - 服务端使用 Go 与独立 PostgreSQL；启动、开发签名密钥生成、环境变量和测试步骤见另一个仓库的 `LicenseServer/README.md`。开发和测试不能直接使用生产数据库。
 - 审核文案、演示 SQL 和备案进度：`docs/app-store/`。当前付费同步验收边界：`docs/PAID_SYNC_PLAN.md`。这些是已记录进度，不代表云端最新审核状态。
-- 提交、打 tag 或发版前阅读 `docs/RELEASE_PROCESS.md`。本次主程序、Driver API、七类数据库驱动、MCP/Skill/SSH 均无新发布或版本变更；未重新打包线上组件。
+- 提交、打 tag 或发版前阅读 `docs/RELEASE_PROCESS.md`。本次准备主程序 0.1.17 (27)、MCP 0.1.7 (8)、MySQL 1.0.13 (14)；Driver API 保持 5，其余驱动及 Skill/SSH 不变。仅推送源码和发布说明，未打 tag、未发布或替换线上组件；范围与验收见 `docs/releases/0.1.17.md`。
 
 ## Git 不包含的材料
 
