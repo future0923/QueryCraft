@@ -1,0 +1,25 @@
+QueryCraft is a native database and SSH client for macOS 15 or later. This Mac version uses the same App Store record and in-app purchase products as the iOS version.
+
+FREE LOCAL FEATURES
+No QueryCraft account or purchase is required to create connections, use the SQL editor, browse/edit data, import/export, compare schemas, use SSH, or configure MCP. Database and SSH authentication is against the server selected by the user, not a QueryCraft login service.
+
+ICLOUD SYNCHRONIZATION AND IN-APP PURCHASES
+Open QueryCraft > Settings > iCloud Sync. Sign in to iCloud in macOS System Settings to use synchronization. The app offers a 30-day synchronization trial, monthly/six-month/annual auto-renewable subscriptions, and a non-consumable lifetime purchase. The trial itself does not start a paid subscription. Prices are displayed using StoreKit. Restore Purchases and Manage Subscription are available in this section. Expiration or cancellation does not remove local database features or delete local data.
+
+Synchronization includes connections, groups, saved queries, code snippets and credentials. Each device uses its own local file authorizations; a selected SSH key file is not uploaded or granted access on another Mac automatically. The licensing service verifies Apple transactions and associates synchronization access with the same iCloud account. It does not receive the user's database query results or database passwords.
+
+MAC APP SANDBOX
+All database drivers and SSH native components are included in the app bundle and updated only with the app. The Mac App Store build does not use Sparkle, download executable plugins, install an external MCP executable, or register a LaunchAgent.
+
+Outgoing network access is used to connect to user-configured database/SSH endpoints, CloudKit and the HTTPS licensing service. Incoming network access is used by the optional MCP HTTP listener. Users must enable MCP and explicitly authorize connections and tools. The service runs inside QueryCraft and stops when the app exits. It does not provide a hosted AI model; an independently configured MCP client invokes the authorized tools.
+
+User-selected file access supports imports/exports, SSH key/config selection and the chosen client Skill folder. Security-scoped bookmarks retain access on the same Mac. Arbitrary-load support is needed for user-configured HTTP database endpoints; the QueryCraft licensing endpoint uses HTTPS.
+
+REVIEW PATH
+1. Launch the app and choose Create Connection to inspect supported database types.
+2. Connect to a test server you control, open a database and a query tab, and run a read-only query. Write operations retain the app's existing safety controls.
+3. Open Settings > Plugins to inspect the bundled components.
+4. Open Settings > MCP to inspect permissions and HTTP configuration.
+5. Open Settings > iCloud Sync to inspect the trial, purchase, restore and subscription-management flows. Use the same iCloud account on a second device to verify synchronization and shared access.
+
+Support: 352342845@qq.com

@@ -1,9 +1,11 @@
 # 免费版与付费同步改造计划
 
-最新状态：2026-11-13。下方“历史实施记录”保留当时的状态；当前完成项与门禁以本节为准。
+最新状态：2026-11-23。下方“历史实施记录”保留当时的状态；当前完成项与门禁以本节为准。
 
 ## 当前验收状态
 
+- 通用 Release `0.1.16 (26)` 已从 `252a4999de9832256618a55598abdc54b0d1229b` 完成归档和 App Store 分发导出。最终 `QueryCraft.pkg` 同时包含 arm64/x86_64，展开后的分发签名、profile、沙盒/CloudKit、七驱动及 SSH 的逐架构依赖闭包检查通过。证据：`.build/mac-store-release-20261123/release-manifest.json`、`.build/sync-billing/mac-store-release-20261123.log`。未上传或送审，未替换用户安装版；不代表 Apple 上传校验或 ARM 真机验收通过。
+- 本轮审核材料保存在 `docs/app-store/`：中文文案、英文审核路径和权限说明、演示 SQL、隐私/加密/地区待核对事项。App Store Connect 已保存隐私政策 URL 和英文审核备注；截图、类别、年龄与部分合规声明仍待完成。阿里云原主体及云服务资格校验通过，用户完成短信验证，QueryCraft 的 App 信息与 iOS 特征已保存；当前等待用户本人完成身份证及人脸核验，尚未提交备案。
 - 本地数据库能力免费；Mac/iPhone 同步与分组双向修改、删除已验证，iPad 真机仍待验收。
 - Apple 四档商品已配置。用户完成月度沙盒购买和恢复购买，同 iCloud 账户的官网 Mac 沙盒授权已验证；不能据此声称四档正式购买均已验证。
 - Apple 本地 StoreKit 集成测试已改为独立 Mac 宿主，直接编译生产 `CloudSyncStoreKit` 和权益源码。四档购买/价格/账户 UUID/恢复/退款，三档订阅续期/到期共 7 个参数用例全部通过。证据：`.build/sync-billing/storekit-macos.log`。测试不调用真实支付或生产授权接口，不能替代真实沙盒、正式环境和商店审核。
@@ -13,7 +15,7 @@
 - Mac 商店渠道 Intel Debug 已通过真实 Apple Development 签名。独立签名沙盒宿主实际验证了未选择文件拒绝访问、七驱动加载、SSH ABI/终端组件校验、MCP HTTP 鉴权及停止、容器内书签与 Skill 安装/卸载；未连接用户数据库或启动 CloudKit。证据：`.build/sync-billing/mac-store-sandbox-runtime.log`。
 - MCP/更新隔离/本机文件授权回归合计 13 项通过。SSH 私钥与配置文件采用设备本地只读安全书签；Skill 使用显式选择目录的读写书签，不同步授权书签。真实外部目录选择、SSH agent/Include/SFTP、ARM 原生运行仍待验收。证据：`.build/sync-billing/mac-store-file-grant-tests.log`。
 - App Store Connect 已在现有 App 6832782588 下添加 macOS 平台，保存 0.1.16 草稿及中国产品说明、支持链接和审核联系人，设为手动发布；三订阅及永久内购均为“准备提交”，尚未提交审核。用户亲自补齐联系姓名及电话。证据：`.build/sync-billing/appstore-review-status.json`。
-- 已从可信正式包组装商店专用通用组件副本。Kafka 两架构的 OpenSSL 主版本不同，保留各自依赖，最终包须逐架构核验真实依赖链；未覆盖或重发线上驱动。Intel Release 归档及商店安装包导出成功，展开包通过签名、分发 profile、沙盒/CloudKit 及 Intel 依赖闭包检查。证据：`.build/sync-billing/mac-store-export-validation.json`。通用商店主应用 Debug 已签名构建通过；最终通用 Release 分发归档仍待完成，不能把 Intel 分发包通过当作双架构发布验收。
+- 已从可信正式包组装商店专用通用组件副本。Kafka 两架构的 OpenSSL 主版本不同，保留各自依赖；未覆盖或重发线上驱动。此前 Intel Release 中间包验证记录为 `.build/sync-billing/mac-store-export-validation.json`；当前最终通用 Release 的本地分发验证已完成，见本节首项。
 - 通用签名沙盒宿主构建成功，arm64/x86_64 的实际依赖闭包均检查通过；同一通用包在 Intel 上重复通过七驱动、SSH、MCP 与 Skill fixture 沙盒探针。构建时移除 DerivedData 运行路径，确保探针不会借用构建目录中的框架。另以删掉 Kafka TLS 库的临时包验证门禁确实拒绝缺失依赖。证据：`mac-store-universal-structure.json`、`mac-store-universal-runtime.log`、`mac-store-negative-gate.json`（均位于 `.build/sync-billing/`）。不代表 ARM 真机执行或最终通用分发包通过。
 - 源码官网/iOS 默认配置仍为 preview，商店工程单独使用 appStore；本轮未替换 `/Applications`、未发布新客户端、未提交商店审核。
 
@@ -22,7 +24,7 @@
 1. Mac 沙盒完整实测：七驱动加载、SSH/TLS/证书文件持久授权、Shell/Skill 与外部客户端配置的文件访问、MCP 生命周期。不能仅凭编译或单元测试认为商店功能已就绪。
 2. App Store 首版/四档内购审核材料；处理当前无法关闭的“简化购买”及缺少 appAccountToken 的安全绑定门禁。
 3. TestFlight 与生产内购环境路由、正式 App Store Server API 权限、续期/退款跨设备恢复，真实买家官网付款及退款验收。
-4. iPad 真机、ARM Mac、正式签名和分发包验收，审核通过后才发布。
+4. iPad 真机、ARM Mac、Apple 上传校验及完整分发运行验收，审核通过后才发布。
 
 ## 历史实施记录
 
