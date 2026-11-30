@@ -6,14 +6,32 @@ import Testing
 struct MCPHostBoundaryTests {
     @Test func sharedToolSchemasRoundtripThroughSDKWithoutChangingHints() throws {
         for definition in MCPToolCatalog.definitions {
-            let tool = try JSONDecoder().decode(Tool.self, from: JSONEncoder().encode(definition.tool))
+            let source = definition.tool
+            let tool = try JSONDecoder().decode(Tool.self, from: JSONEncoder().encode(source))
             #expect(tool.name == "querycraft_" + definition.name)
             #expect(tool.description == definition.description)
             #expect(tool.annotations.readOnlyHint == MCPToolCatalog.readTools.contains(definition.name))
-            #expect(tool.annotations.destructiveHint == !MCPToolCatalog.readTools.contains(definition.name))
+            #expect(tool.annotations.destructiveHint == source.annotations.destructiveHint)
+            #expect(tool.annotations.idempotentHint == source.annotations.idempotentHint)
             #expect(tool.inputSchema.objectValue?["additionalProperties"] == false)
             #expect(tool.inputSchema.objectValue?["required"]?.arrayValue?.compactMap(\.stringValue) == definition.required)
         }
+    }
+
+    @Test(arguments: [
+        ("export_query", false, false, true),
+        ("get_export_status", true, false, true),
+        ("cancel_export", false, false, true),
+        ("delete_export", false, true, false)
+    ])
+    func exportAnnotationsPreserveOperationSemantics(
+        name: String, readOnly: Bool, destructive: Bool, idempotent: Bool
+    ) throws {
+        let definition = try #require(MCPToolCatalog.definitions.first { $0.name == name })
+        let tool = try JSONDecoder().decode(Tool.self, from: JSONEncoder().encode(definition.tool))
+        #expect(tool.annotations.readOnlyHint == readOnly)
+        #expect(tool.annotations.destructiveHint == destructive)
+        #expect(tool.annotations.idempotentHint == idempotent)
     }
 
     @Test(arguments: [
