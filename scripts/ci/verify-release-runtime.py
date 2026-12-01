@@ -44,6 +44,12 @@ def extract_driver(blob, record, destination):
         subprocess.run(['ditto', '-x', '-k', archive.name, str(destination)], check=True)
 
 
+def copy_driver_catalog(source, destination):
+    # Framework links are part of the signed bundle layout. Dereferencing them
+    # makes unchanged drivers fail trust validation before they can load.
+    shutil.copytree(source, destination, symlinks=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('artifacts', type=Path)
@@ -79,7 +85,7 @@ def main():
             with urllib.request.urlopen(record['downloadURL'], timeout=120) as response:
                 blob = response.read()
             extract_driver(blob, record, previous)
-        shutil.copytree(previous, current)
+        copy_driver_catalog(previous, current)
         for kind in KINDS:
             manifests = list(artifacts.rglob(f'{kind}-{arch}.json'))
             assert len(manifests) <= 1, manifests

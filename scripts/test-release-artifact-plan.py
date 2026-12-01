@@ -100,6 +100,26 @@ class ArtifactPlanTests(unittest.TestCase):
 
 
 class FirstMilvusRuntimeTests(unittest.TestCase):
+    def test_existing_framework_layout_survives_current_catalog_preparation(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            relative = Path('Doris-arm64.querycraftdriver/Contents/Frameworks/Transport.framework')
+            framework = root / 'previous' / relative
+            version = framework / 'Versions/A'
+            (version / 'Resources').mkdir(parents=True)
+            (version / 'Transport').write_bytes(b'unchanged signed binary')
+            (version / 'Resources/Info.plist').write_bytes(b'unchanged signed resources')
+            (framework / 'Versions/Current').symlink_to('A')
+            (framework / 'Transport').symlink_to('Versions/Current/Transport')
+            (framework / 'Resources').symlink_to('Versions/Current/Resources')
+            RUNTIME.copy_driver_catalog(root / 'previous', root / 'current')
+            copied = root / 'current' / relative
+            for path in ['Versions/Current', 'Transport', 'Resources']:
+                self.assertTrue((copied / path).is_symlink(), path)
+                self.assertEqual((copied / path).readlink(), (framework / path).readlink())
+            self.assertEqual((copied / 'Transport').read_bytes(), b'unchanged signed binary')
+            self.assertEqual((copied / 'Resources/Info.plist').read_bytes(), b'unchanged signed resources')
+
     def test_only_first_milvus_with_local_package_can_lack_a_catalog(self):
         with tempfile.TemporaryDirectory() as temporary:
             artifacts = Path(temporary)
