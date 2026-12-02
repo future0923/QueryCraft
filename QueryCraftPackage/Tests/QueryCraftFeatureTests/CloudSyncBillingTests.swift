@@ -1,6 +1,7 @@
 import CryptoKit
 import Foundation
 import GRDB
+import StoreKit
 import Testing
 #if os(macOS)
 import Vision
@@ -12,6 +13,25 @@ import Vision
 @MainActor
 struct CloudSyncBillingTests {
     private let now = Date(timeIntervalSince1970: 1_800_000_000)
+
+    @Test func verifiedStoreEnvironmentSelectsMatchingEndpointAndKey() throws {
+        let production = URL(string: "https://example.test/api/")!
+        let sandbox = URL(string: "https://example.test/sandbox/")!
+        let productionKey = Data(repeating: 1, count: 32)
+        let sandboxKey = Data(repeating: 2, count: 32)
+        func configuration(_ key: Data?) -> CloudSyncAccountClient.Configuration {
+            .init(baseURL: production, container: "iCloud.test", environment: "production", apiToken: "fixture",
+                  publicKey: productionKey, usesStoreKitEnvironment: true, sandboxBaseURL: sandbox, sandboxPublicKey: key)
+        }
+        let live = try configuration(nil).endpoint(for: .production)
+        #expect(live.url == production && live.key == productionKey)
+        let test = try configuration(sandboxKey).endpoint(for: .sandbox)
+        #expect(test.url == sandbox && test.key == sandboxKey)
+        for invalid in [nil, Data(), productionKey] {
+            #expect(throws: CloudSyncAccountError.unavailable) { try configuration(invalid).endpoint(for: .sandbox) }
+        }
+        #expect(throws: CloudSyncAccountError.unavailable) { try configuration(sandboxKey).endpoint(for: .xcode) }
+    }
 
     #if os(macOS)
     @Test func alipayCheckoutProducesScannableExactURLAndNoPaidGrant() async throws {
@@ -97,6 +117,21 @@ struct CloudSyncBillingTests {
         await billing.restore()
         #expect(billing.accountGrants.count == 1)
         #expect(await account.proofs == store.proofs)
+        #expect(billing.message == nil)
+    }
+
+    @Test func tokenlessRestoreKeepsStoreAccessAndExplainsAccountBinding() async {
+        let store = PurchaseFixture()
+        store.proofs = ["verified-unbound-proof"]
+        store.grants = [.init(source: .appStore, plan: .perpetual, expiresAt: nil)]
+        let account = BridgeFixture()
+        await account.setUnlinked(true)
+        let billing = CloudSyncBilling(mode: .appStore, store: store, account: account)
+        await billing.restore()
+        #expect(billing.hasAccess)
+        #expect(billing.message == CloudSyncCopy.current.purchaseUnlinked)
+        await account.setUnlinked(false)
+        await billing.restore()
         #expect(billing.message == nil)
     }
 
@@ -738,8 +773,11 @@ private actor BridgeFixture: CloudSyncAccountProviding {
         if fails { throw CloudSyncAccountError.unavailable }
         return .init(grants: [.init(source: .appStore, plan: .perpetual, expiresAt: .now.addingTimeInterval(600))], trialExpiresAt: nil)
     }
+    private var unlinked = false
+    func setUnlinked(_ value: Bool) { unlinked = value }
     func linkAppStore(_ signedTransactions: [String]) async throws -> CloudSyncAccountSnapshot {
         proofs = signedTransactions
+        if unlinked { throw CloudSyncAccountError.purchaseUnlinked }
         return try await access(startTrial: false, link: nil)
     }
 }

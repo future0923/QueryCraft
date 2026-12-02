@@ -39,7 +39,8 @@ struct CloudSyncStoreKitTests {
         }
         #expect(await store.currentGrants().isEmpty)
         let token = UUID()
-        try #require(try await store.purchase(plan, accountToken: token) == .completed)
+        let outcome = try await store.purchase(plan, accountToken: token)
+        try #require(outcome == .completed)
         let verification = try #require(await Transaction.latest(for: plan.productID))
         let transaction = try verification.payloadValue
         #expect(transaction.appAccountToken == token)

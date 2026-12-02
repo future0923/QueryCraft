@@ -53,7 +53,13 @@ Task { @MainActor in
         let parent = directory.appending(path: "skills")
         try FileManager.default.createDirectory(at: source, withIntermediateDirectories: true)
         try FileManager.default.createDirectory(at: parent, withIntermediateDirectories: true)
-        try Data("sandbox skill fixture".utf8).write(to: source.appending(path: "SKILL.md"))
+        let fixture = """
+        ---
+        name: querycraft
+        description: QueryCraft sandbox installation fixture.
+        ---
+        """
+        try Data(fixture.utf8).write(to: source.appending(path: "SKILL.md"))
         let grants = LocalFileAuthorization(directory: directory.appending(path: "grants"))
         try grants.remember(parent, readOnly: false)
         let lease = try grants.access(path: parent.path, writable: true)

@@ -222,6 +222,9 @@ struct CloudSyncPurchaseSection: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .accessibilityIdentifier("cloudSync.billingMessage")
+            if message == copy.purchaseUnlinked {
+                Link(copy.purchaseSupport, destination: URL(string: "mailto:352342845@qq.com")!)
+            }
             if retryable {
                 Button(copy.retry) {
                     run {

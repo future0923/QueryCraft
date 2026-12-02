@@ -31,7 +31,7 @@ struct CloudSyncSettingsPane: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
             } footer: {
-                Text(copy.localDataKept)
+                Text(copy.sshCredentialDisclosure + "\n" + copy.localDataKept)
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }

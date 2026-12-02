@@ -76,7 +76,7 @@ file-grant tests. It is an unhosted test target; it does not by itself demonstra
 that the app runs correctly inside App Sandbox. Real StoreKit transaction lifecycle
 tests use the separate `Tests/StoreKitHost` target and never ship in this app.
 
-`QueryCraftStoreProbe` is a separate development-only signed App Sandbox host. It
+`QueryCraftStoreProbe` is a separate development-only signed App Sandbox host using the Mac Dev bundle ID and sandbox-only entitlements. It
 does not launch the product's application model, touch user connection libraries,
 or start CloudKit. Pass an existing unselected file outside its container as its
 only argument. It verifies that the file is denied, loads all seven bundled driver

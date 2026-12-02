@@ -121,16 +121,23 @@ final class CloudSyncBilling {
                     snapshot = try await account.linkAppStore(proofs)
                 }
             }
+            catch CloudSyncAccountError.purchaseUnlinked {
+                accountError = CloudSyncAccountError.purchaseUnlinked
+                snapshot = try? await account.access(startTrial: false, link: nil)
+            }
             catch { accountError = error }
         }
         guard current == revision, !Task.isCancelled else { return }
         localGrants = fetched
         apply(snapshot)
         lastSuccessfulRefresh = accountError == nil ? .now : nil
-        if accountError != nil {
+        if (accountError as? CloudSyncAccountError) == .purchaseUnlinked {
+            message = CloudSyncCopy.current.purchaseUnlinked
+        } else if accountError != nil {
             message = fetched.contains { $0.source == .appStore && $0.allowsSync(at: now()) }
                 ? CloudSyncCopy.current.purchaseBridgePending : CloudSyncCopy.current.accountAccessFailed
         } else if message == CloudSyncCopy.current.accountAccessFailed
+                    || message == CloudSyncCopy.current.purchaseUnlinked
                     || message == CloudSyncCopy.current.purchaseBridgePending
                     || message == CloudSyncCopy.current.accountChanged { message = nil }
 

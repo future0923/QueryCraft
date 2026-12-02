@@ -1,6 +1,7 @@
 import CloudKit
 import CryptoKit
 import Foundation
+import StoreKit
 
 struct CloudSyncLicenseLink: Sendable, Encodable {
     let installationId: String
@@ -22,7 +23,7 @@ struct CloudSyncAccountSnapshot: Sendable {
     }
 }
 
-enum CloudSyncAccountError: Error, Equatable { case unavailable, identityChanged, invalidResponse, accountConflict }
+enum CloudSyncAccountError: Error, Equatable { case unavailable, identityChanged, invalidResponse, accountConflict, purchaseUnlinked }
 
 protocol CloudSyncAccountProviding: Sendable {
     func access(startTrial: Bool, link: CloudSyncLicenseLink?) async throws -> CloudSyncAccountSnapshot
@@ -45,6 +46,9 @@ actor CloudSyncAccountClient: CloudSyncAccountProviding {
         let environment: String
         let apiToken: String
         let publicKey: Data
+        let usesStoreKitEnvironment: Bool
+        let sandboxBaseURL: URL?
+        let sandboxPublicKey: Data?
 
         static func configured(in bundle: Bundle = .main) -> Self? {
             guard let base = bundle.object(forInfoDictionaryKey: "QCLicenseAPIBaseURL") as? String,
@@ -58,7 +62,19 @@ actor CloudSyncAccountClient: CloudSyncAccountProviding {
                   let token = bundle.object(forInfoDictionaryKey: "QCCloudKitAPIToken") as? String, !token.isEmpty,
                   let key = bundle.object(forInfoDictionaryKey: "QCLicensePublicKey") as? String,
                   let data = Data(base64Encoded: key), data.count == 32 else { return nil }
-            return Self(baseURL: url, container: container, environment: environment, apiToken: token, publicKey: data)
+            let sandboxURL = (bundle.object(forInfoDictionaryKey: "QCSandboxLicenseAPIBaseURL") as? String).flatMap(URL.init(string:))
+            let sandboxKey = (bundle.object(forInfoDictionaryKey: "QCSandboxLicensePublicKey") as? String).flatMap { Data(base64Encoded: $0) }
+            return Self(baseURL: url, container: container, environment: environment, apiToken: token, publicKey: data,
+                        usesStoreKitEnvironment: CloudSyncBillingMode.configured(in: bundle) == .appStore,
+                        sandboxBaseURL: sandboxURL, sandboxPublicKey: sandboxKey)
+        }
+
+        func endpoint(for storeEnvironment: AppStore.Environment) throws -> (url: URL, key: Data) {
+            if storeEnvironment == .production { return (baseURL, publicKey) }
+            guard storeEnvironment == .sandbox, let url = sandboxBaseURL, url.scheme == "https",
+                  url != baseURL, let key = sandboxPublicKey, key.count == 32, key != publicKey
+            else { throw CloudSyncAccountError.unavailable }
+            return (url, key)
         }
     }
 
@@ -98,6 +114,15 @@ actor CloudSyncAccountClient: CloudSyncAccountProviding {
     private func request(action: String, link: CloudSyncLicenseLink?, signedTransactions: [String]? = nil,
                          plan: String? = nil) async throws -> CloudSyncAccountSnapshot {
         let started = ContinuousClock.now
+        let endpoint: (url: URL, key: Data)
+        if config.usesStoreKitEnvironment {
+            guard case let .verified(app) = try await AppTransaction.shared else {
+                throw CloudSyncAccountError.unavailable
+            }
+            endpoint = try config.endpoint(for: app.environment)
+        } else {
+            endpoint = (config.baseURL, config.publicKey)
+        }
         let user = try await container.userRecordID().recordName
         let account = Self.accountHash(container: config.container, environment: config.environment, user: user)
         let token = try await webToken()
@@ -111,7 +136,7 @@ actor CloudSyncAccountClient: CloudSyncAccountProviding {
             let signedTransactions: [String]?
             let plan: String?
         }
-        var request = URLRequest(url: config.baseURL.appendingPathComponent("sync/\(action)"))
+        var request = URLRequest(url: endpoint.url.appendingPathComponent("sync/\(action)"))
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try JSONEncoder().encode(Request(webAuthToken: token, nonce: nonce,
@@ -119,6 +144,11 @@ actor CloudSyncAccountClient: CloudSyncAccountProviding {
             plan: plan))
         let (data, response) = try await session.data(for: request)
         guard let http = response as? HTTPURLResponse else { throw CloudSyncAccountError.invalidResponse }
+        if http.statusCode == 422 && action == "appstore", data.count <= 2048,
+           let response = try? JSONDecoder().decode([String: [String: String]].self, from: data),
+           response["error"]?["code"] == "appstore_account_unlinked" {
+            throw CloudSyncAccountError.purchaseUnlinked
+        }
         if http.statusCode == 409 { throw CloudSyncAccountError.accountConflict }
         guard http.statusCode == 200, data.count <= 64 * 1024 else { throw CloudSyncAccountError.unavailable }
         // An account switch during either network request must not unlock the new account.
@@ -126,7 +156,7 @@ actor CloudSyncAccountClient: CloudSyncAccountProviding {
         try Task.checkCancellation()
         let elapsed = started.duration(to: .now)
         guard elapsed < .seconds(120) else { throw CloudSyncAccountError.unavailable }
-        return try CloudSyncAccountVerifier.verify(data, publicKey: config.publicKey, account: account,
+        return try CloudSyncAccountVerifier.verify(data, publicKey: endpoint.key, account: account,
             nonce: nonce, elapsed: Double(elapsed.components.seconds) + Double(elapsed.components.attoseconds) / 1e18)
     }
 

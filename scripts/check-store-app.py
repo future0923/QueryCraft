@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Check the structural/signing gates of a Mac App Store candidate. Never uploads."""
 import argparse
+import base64
+import binascii
 import json
 import plistlib
 import subprocess
@@ -82,6 +84,21 @@ def check(app, signed=True, architectures=None):
     }.items():
         if info.get(key) != expected:
             errors.append(f'{key} must equal {expected!r}')
+    if signed:
+        for field in ('QCLicensePublicKey', 'QCSandboxLicensePublicKey'):
+            try:
+                if len(base64.b64decode(info.get(field, ''), validate=True)) != 32:
+                    errors.append(f'{field} must be a 32-byte Ed25519 verification key')
+            except (ValueError, binascii.Error):
+                errors.append(f'{field} must be base64 encoded')
+        if info.get('QCLicensePublicKey') == info.get('QCSandboxLicensePublicKey'):
+            errors.append('Production and sandbox licensing keys must be distinct')
+        for field, path in [('QCLicenseAPIBaseURL', '/api/v1/'),
+                            ('QCSandboxLicenseAPIBaseURL', '/sandbox-sync/api/v1/')]:
+            if info.get(field) != 'https://querycraft.debug-tools.cc' + path:
+                errors.append(f'Unexpected licensing endpoint for {field}')
+    if not (app / 'Contents/Resources/PrivacyInfo.xcprivacy').is_file():
+        errors.append('Missing application privacy manifest')
     if any(key.startswith('SU') for key in info):
         errors.append('Sparkle configuration remains in the app')
     if not info.get('QCMCPVersion'):

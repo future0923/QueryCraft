@@ -37,6 +37,10 @@
 	<string>477be17bc3e3227346d84f9413f4bc288be4b9180c9a3236c6771e51978f96cf</string>
 	<key>QCCloudSyncBillingMode</key>
 	<string>appStore</string>
+	<key>QCSandboxLicenseAPIBaseURL</key>
+	<string>https://querycraft.debug-tools.cc/sandbox-sync/api/v1/</string>
+	<key>QCSandboxLicensePublicKey</key>
+	<string>cWWTYocAe/8jmTBeEXy+nXkBZs+6F66vEPr4QsxLksk=</string>
 	<key>QCLicenseAPIBaseURL</key>
 	<string>https://querycraft.debug-tools.cc/api/v1/</string>
 	<key>QCLicenseEnforcementEnabled</key>
@@ -52,7 +56,7 @@
 	<key>QCSharedCredentialHelperRequired</key>
 	<false/>
 	<key>QCMCPVersion</key>
-	<string>0.1.6</string>
+	<string>0.1.8</string>
 	<key>LSApplicationCategoryType</key>
 	<string>public.app-category.developer-tools</string>
 </dict>

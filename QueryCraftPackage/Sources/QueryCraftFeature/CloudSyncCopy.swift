@@ -24,6 +24,10 @@ struct CloudSyncCopy: Sendable {
         #endif
     }
 
+    var purchaseUnlinked: String {
+        text("Apple 已验证购买。商店版可通过“恢复购买”使用该权益。若要在官网版使用，请联系支持核实这笔购买。", "Apple verified your purchase. Restore Purchases gives you access on App Store installations. Contact support to verify ownership for the direct-download Mac app.")
+    }
+    var purchaseSupport: String { text("联系支持", "Contact Support") }
     var purchaseBridgePending: String {
         text("购买已生效，跨设备授权暂未同步。请稍后点“恢复购买”重试，无需再次购买。", "Your purchase is active, but cross-device access has not synced yet. Restore purchases later to retry; do not purchase again.")
     }
@@ -57,6 +61,12 @@ struct CloudSyncCopy: Sendable {
         text("在“同步内容”中选择本设备需要的项目，可随时调整。关闭某项不会删除已有数据。",
              "Choose what this device syncs in Sync Content. Change your selection at any time; turning a category off keeps existing data.")
     }
+    #if os(macOS)
+    var sshCredentialDisclosure: String {
+        text("开启同步且选中“SSH 连接”后，已有和新增连接的密码、私钥口令及可读取的私钥内容会加密保存到你的 iCloud 私有数据库。你可以在“同步内容”中关闭 SSH 同步。每台 Mac 单独授权访问本机文件。",
+             "With sync and SSH Connections enabled, saved and new SSH connections sync their passwords, key passphrases and readable private keys to encrypted fields in your private iCloud database. You can turn off SSH in Sync Content. Each Mac grants access to its local files separately.")
+    }
+    #endif
     var syncNow: String { text("立即同步", "Sync Now") }
     var syncing: String { text("正在同步…", "Syncing…") }
     var off: String { text("未开启", "Off") }
