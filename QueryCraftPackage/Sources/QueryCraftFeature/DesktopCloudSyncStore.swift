@@ -12,13 +12,34 @@ struct DesktopCloudSyncStore: CloudSyncLocalStore {
     let snippets: @MainActor @Sendable () -> SQLSnippetStore
 
     var configurations: DesktopCloudConfigurationSync? = nil
+    var ssh: SSHCloudSyncStore? = nil
+    var library: CloudLibrarySync? = nil
+    var options: CloudSyncOptions? = nil
+    @MainActor private var scopeOptions: CloudSyncOptions { options ?? library?.options ?? .shared }
 
     func prepareLocalChanges() async throws {
+        if let library, await library.options.syncDrafts {
+            let drafts = try await database.read { try RecoverableDraft.fetchAll($0) }
+            try await CloudPortableContent.shared.collectDrafts(drafts, origin: library.options.deviceID)
+        }
+        try await library?.prepare()
         try await configurations?.prepare()
+        if await scopeOptions.enabled(CloudSyncScope.ssh) { try await ssh?.prepare() }
+    }
+
+    func isSyncEnabled(for key: CloudSyncKey, value: CloudSyncValue?) async throws -> Bool {
+        let name: String?
+        if case let .configuration(config) = value { name = config.name }
+        else if key.entity == .configuration { name = try metadata.configurationName(for: key.id) }
+        else { name = nil }
+        return await scopeOptions.allows(key, configurationName: name)
     }
 
     func value(for key: CloudSyncKey) async throws -> CloudSyncValue? {
+        guard try await isSyncEnabled(for: key, value: nil) else { return nil }
         switch key.entity {
+        case .sshConnection:
+            return try await ssh?.value(for: key.id).map(CloudSyncValue.sshConnection)
         case .connectionGroup:
             return try await database.read { db in try ConnectionGroup.fetchOne(db, key: key.id) }
                 .map { .connectionGroup(.init(id: $0.id, name: $0.name, sortIndex: $0.sortIndex, createdAt: $0.createdAt)) }
@@ -49,10 +70,21 @@ struct DesktopCloudSyncStore: CloudSyncLocalStore {
         }
         let snippetIDs = await MainActor.run { snippets().snippets.map(\.id) }
         let configurationKeys = try await configurations?.keys() ?? []
-        return stored + snippetIDs.map { CloudSyncKey(entity: .snippet, id: $0) } + configurationKeys
+        let sshKeys = await scopeOptions.enabled(CloudSyncScope.ssh) ? (try await ssh?.allKeys() ?? []) : []
+        return stored + snippetIDs.map { CloudSyncKey(entity: .snippet, id: $0) } + configurationKeys + sshKeys
     }
 
     func apply(_ changes: [CloudSyncRemoteChange]) async throws -> [CloudSyncSavedQuery] {
+        var enabledChanges: [CloudSyncRemoteChange] = []
+        for change in changes {
+            let value: CloudSyncValue? = if case let .upsert(value) = change { value } else { nil }
+            if try await isSyncEnabled(for: change.key, value: value) { enabledChanges.append(change) }
+        }
+        let changes = enabledChanges
+        try await library?.apply(changes.compactMap {
+            if case let .upsert(.configuration(value)) = $0 { return value }
+            return nil
+        })
         try await configurations?.apply(changes.compactMap {
             if case let .upsert(.configuration(value)) = $0 { return value }
             return nil
@@ -60,6 +92,7 @@ struct DesktopCloudSyncStore: CloudSyncLocalStore {
         let outcome = try await database.write { db in
             try withCloudSyncTriggersSuppressed(db) { try Self.applyRows(changes, in: db) }
         }
+        try await ssh?.apply(changes)
         for (profileID, secret) in outcome.secrets {
             do {
                 if let secret { try await credentials.save(password: secret, for: profileID) }
@@ -182,7 +215,7 @@ struct DesktopCloudSyncStore: CloudSyncLocalStore {
                     }
                 case .savedQuery:
                     _ = try SavedQuery.deleteOne(db, key: key.id)
-                case .snippet, .configuration:
+                case .snippet, .configuration, .sshConnection:
                     break
                 }
             case let .upsert(.connectionGroup(group)):
@@ -217,7 +250,7 @@ struct DesktopCloudSyncStore: CloudSyncLocalStore {
                 }
                 try SavedQuery(id: query.id, connectionProfileID: query.connectionID, defaultDatabase: query.defaultDatabase,
                                name: name, sql: query.sql, createdAt: query.createdAt, updatedAt: query.updatedAt).save(db)
-            case .upsert(.snippet), .upsert(.configuration):
+            case .upsert(.snippet), .upsert(.configuration), .upsert(.sshConnection):
                 break
             }
         }

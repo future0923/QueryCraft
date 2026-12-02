@@ -6,22 +6,27 @@ import UIKit
 final class MobileEditorPreferences {
     static let shared = MobileEditorPreferences()
     @ObservationIgnored private let defaults: UserDefaults
+    @ObservationIgnored var onCloudConfigurationChange: (() -> Void)?
     var colors: EditorColorSettings { didSet { save(colors, EditorPreferenceKey.colors) } }
     var themes: [SavedEditorTheme] { didSet { save(themes, EditorPreferenceKey.themes) } }
-    var fontFamily: String { didSet { defaults.set(fontFamily, forKey: EditorPreferenceKey.fontFamily) } }
+    var fontFamily: String { didSet { persist(fontFamily, forKey: EditorPreferenceKey.fontFamily) } }
     var fontSize: Double { didSet {
         let value = fontSize.isFinite ? min(18, max(11, fontSize.rounded())) : 15
         if fontSize != value { fontSize = value }
-        defaults.set(value, forKey: EditorPreferenceKey.fontSize)
+        persist(value, forKey: EditorPreferenceKey.fontSize)
     } }
-    var indentationStyle: EditorIndentationStyle { didSet { defaults.set(indentationStyle.rawValue, forKey: EditorPreferenceKey.indentationStyle) } }
+    var indentationStyle: EditorIndentationStyle { didSet { persist(indentationStyle.rawValue, forKey: EditorPreferenceKey.indentationStyle) } }
     var indentationWidth: Int { didSet {
         if !EditorPreferenceRules.indentationWidths.contains(indentationWidth) { indentationWidth = 4 }
-        defaults.set(indentationWidth, forKey: EditorPreferenceKey.indentationWidth)
+        persist(indentationWidth, forKey: EditorPreferenceKey.indentationWidth)
     } }
-    var completionKey: EditorCompletionKey { didSet { defaults.set(completionKey.rawValue, forKey: EditorPreferenceKey.completionKey) } }
-    var keywordCase: SQLKeywordCase { didSet { defaults.set(keywordCase.rawValue, forKey: EditorPreferenceKey.keywordCase) } }
-    var ansiQuoteConnections: Set<String> { didSet { defaults.set(Array(ansiQuoteConnections).sorted(), forKey: EditorPreferenceKey.ansiQuoteConnections) } }
+    var completionKey: EditorCompletionKey { didSet { persist(completionKey.rawValue, forKey: EditorPreferenceKey.completionKey) } }
+    var keywordCase: SQLKeywordCase { didSet { persist(keywordCase.rawValue, forKey: EditorPreferenceKey.keywordCase) } }
+    var ansiQuoteConnections: Set<String> { didSet { persist(Array(ansiQuoteConnections).sorted(), forKey: EditorPreferenceKey.ansiQuoteConnections) } }
+    private func persist(_ value: Any?, forKey key: String) {
+        defaults.set(value, forKey: key)
+        onCloudConfigurationChange?()
+    }
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
         func value(_ name: String) -> String? { defaults.string(forKey: name) }
@@ -38,7 +43,7 @@ final class MobileEditorPreferences {
         ansiQuoteConnections = Set(defaults.stringArray(forKey: EditorPreferenceKey.ansiQuoteConnections) ?? [])
     }
     private func save<T: Encodable>(_ value: T, _ name: String) {
-        if let data = try? JSONEncoder().encode(value) { defaults.set(data, forKey: name) }
+        if let data = try? JSONEncoder().encode(value) { persist(data, forKey: name) }
     }
     var indentationUnit: String { EditorPreferenceRules.indentationUnit(style: indentationStyle, width: indentationWidth) }
     var formattingOptions: SQLFormattingOptions { .init(keywordCase: keywordCase, indentationUnit: indentationUnit) }

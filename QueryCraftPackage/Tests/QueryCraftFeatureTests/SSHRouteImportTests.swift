@@ -42,7 +42,10 @@ struct SSHRouteImportTests {
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
         let store = SSHConnectionStore(directory: root), jump = profile("jump"), target = profile("target")
-        try store.insert(jump); try store.insert(target)
+        // Explicit pre-versioned fixture: current writes also retain per-account
+        // sync timestamps, so new password-only libraries already use v2.
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        try JSONEncoder().encode([jump, target]).write(to: store.url)
         let original = try Data(contentsOf: store.url)
         #expect(try JSONDecoder().decode([SSHConnection].self, from: original).count == 2)
         var routed = target; routed.jumpConnectionID = jump.id; try store.replace(routed, expecting: target)

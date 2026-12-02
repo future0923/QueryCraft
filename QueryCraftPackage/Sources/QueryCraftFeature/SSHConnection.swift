@@ -79,6 +79,8 @@ struct SSHConnectionStore: Sendable {
     private struct Archive: Codable {
         let version: Int
         let connections: [SSHConnection]
+        var credentialRevisions: [UUID: UUID]? = nil
+        var modificationDates: [UUID: Date]? = nil
     }
     func load() throws -> [SSHConnection] {
         guard FileManager.default.fileExists(atPath: url.path) else { return [] }
@@ -124,9 +126,9 @@ struct SSHConnectionStore: Sendable {
         }
     }
 
-    func replace(_ profile: SSHConnection, expecting original: SSHConnection) throws {
+    func replace(_ profile: SSHConnection, expecting original: SSHConnection, credentialChanged: Bool = false) throws {
         try profile.validate()
-        try mutate { profiles in
+        try mutate(credentialChanged: credentialChanged ? profile.id : nil) { profiles in
             guard profile.id == original.id, let index = profiles.firstIndex(where: { $0.id == original.id }),
                   profiles[index] == original else {
                 throw MCPFailure(AppCopy.current.text("连接已被修改，请重新打开后编辑。", "The connection changed. Reopen it before editing."))
@@ -168,7 +170,30 @@ struct SSHConnectionStore: Sendable {
         try handle.write(contentsOf: data); try handle.synchronize(); saved = true
     }
 
-    private func mutate(_ update: (inout [SSHConnection]) throws -> Void) throws {
+    /// Password-only changes need a durable per-account marker, including edits
+    /// from MCP while the app is not running. This contains no credential data.
+    func credentialRevisions() throws -> [UUID: UUID] {
+        guard FileManager.default.fileExists(atPath: url.path) else { return [:] }
+        return (try? JSONDecoder().decode(Archive.self, from: Data(contentsOf: url)).credentialRevisions) ?? [:]
+    }
+
+    func modificationDates() throws -> [UUID: Date] {
+        guard FileManager.default.fileExists(atPath: url.path) else { return [:] }
+        return (try? JSONDecoder().decode(Archive.self, from: Data(contentsOf: url)).modificationDates) ?? [:]
+    }
+
+    func applyCloudProfiles(_ profiles: [SSHConnection], expecting originals: [SSHConnection]) throws {
+        try mutate(recordLocalChanges: false) { current in
+            guard current == originals, profiles.count <= 256,
+                  Set(profiles.map(\.id)).count == profiles.count else {
+                throw MCPFailure("SSH connections changed during sync. Retry.")
+            }
+            try profiles.forEach { try $0.validate() }
+            current = profiles
+        }
+    }
+
+    private func mutate(credentialChanged: UUID? = nil, recordLocalChanges: Bool = true, _ update: (inout [SSHConnection]) throws -> Void) throws {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         let lock = Darwin.open(directory.appending(path: ".ssh-connections.lock").path, O_CREAT | O_RDWR | O_NOFOLLOW, 0o600)
         guard lock >= 0 else { throw MCPFailure("Cannot lock SSH connections.", code: .policyUnavailable) }
@@ -176,10 +201,22 @@ struct SSHConnectionStore: Sendable {
         guard flock(lock, LOCK_EX) == 0 else { throw MCPFailure("Cannot lock SSH connections.", code: .policyUnavailable) }
         defer { flock(lock, LOCK_UN) }
         var profiles = try load()
+        let originals = profiles
         let previous = FileManager.default.fileExists(atPath: url.path) ? try Data(contentsOf: url) : nil
-        let wasVersioned = previous.flatMap { try? JSONDecoder().decode(Archive.self, from: $0) } != nil
+        let archive = previous.flatMap { try? JSONDecoder().decode(Archive.self, from: $0) }
+        let wasVersioned = archive != nil
+        var revisions = archive?.credentialRevisions ?? [:]
+        if let credentialChanged { revisions[credentialChanged] = UUID() }
         try update(&profiles); try Self.validateRoutes(profiles)
-        let versioned = wasVersioned || profiles.contains { $0.authenticationMethod == .agent || $0.jumpConnectionID != nil }
+        var dates = archive?.modificationDates ?? [:]
+        if recordLocalChanges {
+            let old = Dictionary(uniqueKeysWithValues: originals.map { ($0.id, $0) })
+            let new = Dictionary(uniqueKeysWithValues: profiles.map { ($0.id, $0) })
+            for id in Set(old.keys).union(new.keys) where old[id] != new[id] || id == credentialChanged {
+                dates[id] = .now
+            }
+        }
+        let versioned = wasVersioned || !dates.isEmpty || credentialChanged != nil || profiles.contains { $0.authenticationMethod == .agent || $0.jumpConnectionID != nil }
         if versioned && !wasVersioned, let previous { try backupLegacy(previous) }
         let encoder = JSONEncoder(); encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         let temporary = directory.appending(path: ".ssh-connections-" + UUID().uuidString)
@@ -188,7 +225,7 @@ struct SSHConnectionStore: Sendable {
         let file = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
         defer { try? file.close(); try? FileManager.default.removeItem(at: temporary) }
         let data: Data
-        if versioned { data = try encoder.encode(Archive(version: 2, connections: profiles)) }
+        if versioned { data = try encoder.encode(Archive(version: 2, connections: profiles, credentialRevisions: revisions.filter { id, _ in profiles.contains { $0.id == id } }, modificationDates: dates)) }
         else { data = try encoder.encode(profiles) }
         try file.write(contentsOf: data); try file.synchronize()
         guard Darwin.rename(temporary.path, url.path) == 0 else { throw MCPFailure("Cannot save SSH connections.", code: .policyUnavailable) }

@@ -16,6 +16,7 @@ actor SharedKeychainCredentialStore: CredentialImporting {
     private let helper: WorkspaceCredentialHelperClient
     private let allowsInteraction: Bool
     private let vault: String
+    private let clearsProductionLegacy: Bool
     static func vaultIdentifier(in directory: URL) -> String {
         SHA256.hash(data: Data(directory.standardizedFileURL.resolvingSymlinksInPath().path.utf8))
             .map { String(format: "%02x", $0) }.joined()
@@ -25,6 +26,7 @@ actor SharedKeychainCredentialStore: CredentialImporting {
         self.helper = helper ?? .shared(installationRoot: directory.appending(path: "Credentials/shared-v2"))
         self.allowsInteraction = allowsInteraction
         vault = Self.vaultIdentifier(in: directory)
+        clearsProductionLegacy = CredentialStorageIsolation.usesProductionLegacy(in: directory)
     }
 
     func record(for profileID: UUID) async throws -> Record? {
@@ -41,7 +43,17 @@ actor SharedKeychainCredentialStore: CredentialImporting {
         try await write(.init(password: password), for: profileID, operation: "import")
     }
     func delete(for profileID: UUID) async throws {
-        _ = try await helper.send(.init(operation: "clear", account: profileID, allowsInteraction: allowsInteraction, vault: vault))
+        _ = try await helper.send(deletionRequest(for: profileID))
+    }
+    func deletionRequest(for profileID: UUID) throws -> WorkspaceCredentialHelperClient.Request {
+        if clearsProductionLegacy {
+            return .init(operation: "clear", account: profileID, allowsInteraction: allowsInteraction, vault: vault)
+        } else {
+            // The immutable v2 helper's "clear" also deletes a global legacy
+            // item. Dev must only write a tombstone in its own scoped vault.
+            let tombstone = String(decoding: try JSONEncoder().encode(Record(password: nil)), as: UTF8.self)
+            return .init(operation: "save", account: profileID, password: tombstone, allowsInteraction: allowsInteraction, vault: vault)
+        }
     }
     private func write(_ record: Record, for profileID: UUID, operation: String = "save") async throws {
         let value = String(decoding: try JSONEncoder().encode(record), as: UTF8.self)

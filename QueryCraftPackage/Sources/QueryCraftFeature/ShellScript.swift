@@ -95,6 +95,22 @@ struct ShellScriptStore: Sendable {
         guard records[index].revision == revision else { throw MCPFailure("Shell script changed. Read its current revision before editing or deleting.", code: .sessionBusy) }
         return index
     }
+    func applyCloudScript(id: UUID, payload: Data?) throws {
+        let received = try payload.map { try JSONDecoder().decode(ShellScript.self, from: $0) }
+        if let received { guard received.id == id else { throw MCPFailure("Invalid synced script identity.") }; try received.validate() }
+        try mutate { records in
+            guard let received else { records.removeAll { $0.id == id }; return }
+            var value = received
+            if let existing = records.first(where: { $0.id == id }) {
+                guard existing.revision < Int.max else { throw MCPFailure("Script revision limit reached.") }
+                value.revision = existing.revision + 1
+                records.removeAll { $0.id == id }
+            } else { value.revision = 1 }
+            guard records.count < 128 else { throw MCPFailure("Shell script capacity reached.") }
+            records.append(value)
+        }
+    }
+
     private func mutate(_ change: (inout [ShellScript]) throws -> Void) throws {
         let lock = try MCPComponentLock(directory: directory, filename: ".shell-scripts.lock")
         defer { withExtendedLifetime(lock) {} }
@@ -108,5 +124,18 @@ struct ShellScriptStore: Sendable {
         defer { try? handle.close(); try? FileManager.default.removeItem(at: temporary) }
         try handle.write(contentsOf: data); try handle.synchronize()
         guard Darwin.rename(temporary.path, url.path) == 0 else { throw MCPFailure("Cannot activate Shell script library.", code: .policyUnavailable) }
+        NotificationCenter.default.post(name: .cloudPortableDataChanged, object: nil)
+    }
+}
+
+@MainActor
+extension ShellScriptStore {
+    func cloudAdapter() -> CloudLibraryAdapter {
+        .init(kind: .shell, read: {
+            try Dictionary(uniqueKeysWithValues: load().map { value in
+                var value = value; value.revision = 1
+                return (value.id, try CloudLibraryItem.encode(value, modifiedAt: value.updatedAt))
+            })
+        }, apply: { id, data in try applyCloudScript(id: id, payload: data); return true })
     }
 }

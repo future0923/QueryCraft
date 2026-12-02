@@ -336,6 +336,12 @@ targets:
       - ../QueryCraftPackage/Sources/QueryCraftFeature/SQLStaticCatalog.swift
       - ../QueryCraftPackage/Sources/QueryCraftFeature/SQLSnippet.swift
       - ../QueryCraftPackage/Sources/QueryCraftFeature/SQLSnippetStore.swift
+      - ../QueryCraftPackage/Sources/QueryCraftFeature/CloudLibrarySync.swift
+      - ../QueryCraftPackage/Sources/QueryCraftFeature/CloudPortableContent.swift
+      - ../QueryCraftPackage/Sources/QueryCraftFeature/CloudSyncOptions.swift
+      - ../QueryCraftPackage/Sources/QueryCraftFeature/CloudSyncConfigurationStorage.swift
+      - ../QueryCraftPackage/Sources/QueryCraftFeature/CloudPreference.swift
+      - ../QueryCraftPackage/Sources/QueryCraftFeature/CloudPortableSettingsSection.swift
       - ../QueryCraftPackage/Sources/QueryCraftFeature/CloudSyncModel.swift
       - ../QueryCraftPackage/Sources/QueryCraftFeature/CloudSyncMetadataStore.swift
       - ../QueryCraftPackage/Sources/QueryCraftFeature/CloudSyncEngine.swift
@@ -436,6 +442,8 @@ targets:
       - path: Tests/StoreKitFixtures
         type: folder
         buildPhase: resources
+      - ../QueryCraftPackage/Tests/QueryCraftFeatureTests/CloudSyncScopeTests.swift
+      - ../QueryCraftPackage/Tests/QueryCraftFeatureTests/CloudLibraryTests.swift
       - ../QueryCraftPackage/Tests/QueryCraftFeatureTests/CloudSyncBillingTests.swift
       - ../QueryCraftPackage/Tests/QueryCraftFeatureTests/SQLCompletionEngineTests.swift
       - ../QueryCraftPackage/Tests/QueryCraftFeatureTests/SQLFormatterTests.swift

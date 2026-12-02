@@ -1,14 +1,32 @@
 import Foundation
 import Security
 
+enum CredentialStorageIsolation {
+    static func usesProductionLegacy(in directory: URL) -> Bool {
+        let production = URL.applicationSupportDirectory.appending(path: "QueryCraft")
+        return directory.standardizedFileURL.resolvingSymlinksInPath().path
+            == production.standardizedFileURL.resolvingSymlinksInPath().path
+    }
+
+    static func legacyService(in directory: URL) -> String {
+        let production = "io.github.future0923.QueryCraft.connection-profile"
+        return usesProductionLegacy(in: directory) ? production
+            : production + ".isolated." + SharedKeychainCredentialStore.vaultIdentifier(in: directory)
+    }
+}
+
 /// Legacy desktop helper v1 remains immutable and is used only for unmigrated items.
 actor LegacyKeychainCredentialStore: CredentialStore {
     private let allowsInteraction: Bool
-    init(allowsInteraction: Bool = true) { self.allowsInteraction = allowsInteraction }
-    private let service = "io.github.future0923.QueryCraft.connection-profile"
-    private let helper: WorkspaceCredentialHelperClient? =
-        Bundle.main.object(forInfoDictionaryKey: "QCCredentialHelperRequired") as? Bool == true
+    init(directory: URL = QueryCraftStorageLocation.applicationSupportDirectory, allowsInteraction: Bool = true) {
+        self.allowsInteraction = allowsInteraction
+        service = CredentialStorageIsolation.legacyService(in: directory)
+        helper = CredentialStorageIsolation.usesProductionLegacy(in: directory)
+            && Bundle.main.object(forInfoDictionaryKey: "QCCredentialHelperRequired") as? Bool == true
             ? WorkspaceCredentialHelperClient() : nil
+    }
+    private let service: String
+    private let helper: WorkspaceCredentialHelperClient?
 
     func password(for profileID: UUID) async throws -> String? {
         if let helper {
@@ -87,7 +105,7 @@ actor KeychainCredentialStore: CredentialStore {
 
     init(directory: URL = QueryCraftStorageLocation.applicationSupportDirectory, allowsInteraction: Bool = true) {
         // Old per-item grants must never trigger a sequence of automatic dialogs.
-        legacy = LegacyKeychainCredentialStore(allowsInteraction: false)
+        legacy = LegacyKeychainCredentialStore(directory: directory, allowsInteraction: false)
         shared = Bundle.main.object(forInfoDictionaryKey: "QCSharedCredentialHelperRequired") as? Bool == true
             ? SharedKeychainCredentialStore(directory: directory, allowsInteraction: allowsInteraction) : nil
     }

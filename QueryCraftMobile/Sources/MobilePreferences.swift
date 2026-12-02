@@ -21,28 +21,33 @@ import UIKit
     }
     static let pageSizes = [25, 50, 100, 200, 500]
     @ObservationIgnored private let defaults: UserDefaults
+    @ObservationIgnored var onCloudConfigurationChange: (() -> Void)?
 
-    var appearance: ApplicationAppearance { didSet { defaults.set(appearance.rawValue, forKey: Key.appearance) } }
-    var dataGridFontFamily: String { didSet { defaults.set(dataGridFontFamily, forKey: Key.fontFamily) } }
+    var appearance: ApplicationAppearance { didSet { persist(appearance.rawValue, forKey: Key.appearance) } }
+    var dataGridFontFamily: String { didSet { persist(dataGridFontFamily, forKey: Key.fontFamily) } }
     var dataGridFontSize: Double { didSet {
         let valid = Self.validFontSize(dataGridFontSize)
         if dataGridFontSize != valid { dataGridFontSize = valid }
-        defaults.set(dataGridFontSize, forKey: Key.fontSize)
+        persist(dataGridFontSize, forKey: Key.fontSize)
     } }
     var tableDataPageSize: Int { didSet {
         if !Self.pageSizes.contains(tableDataPageSize) { tableDataPageSize = 100 }
-        defaults.set(tableDataPageSize, forKey: Key.pageSize)
+        persist(tableDataPageSize, forKey: Key.pageSize)
     } }
-    var usesAlternatingTableRows: Bool { didSet { defaults.set(usesAlternatingTableRows, forKey: Key.alternatingRows) } }
-    var showsColumnDetails: Bool { didSet { defaults.set(showsColumnDetails, forKey: Key.columnDetails) } }
-    var showsInspectorDetails: Bool { didSet { defaults.set(showsInspectorDetails, forKey: Key.inspectorDetails) } }
-    var formatsTimestamps: Bool { didSet { defaults.set(formatsTimestamps, forKey: Key.timestamps) } }
-    var nullStyle: TableNullDisplayStyle { didSet { defaults.set(nullStyle.rawValue, forKey: Key.nullStyle) } }
-    var emptyStringStyle: TableEmptyStringDisplayStyle { didSet { defaults.set(emptyStringStyle.rawValue, forKey: Key.emptyStyle) } }
+    var usesAlternatingTableRows: Bool { didSet { persist(usesAlternatingTableRows, forKey: Key.alternatingRows) } }
+    var showsColumnDetails: Bool { didSet { persist(showsColumnDetails, forKey: Key.columnDetails) } }
+    var showsInspectorDetails: Bool { didSet { persist(showsInspectorDetails, forKey: Key.inspectorDetails) } }
+    var formatsTimestamps: Bool { didSet { persist(formatsTimestamps, forKey: Key.timestamps) } }
+    var nullStyle: TableNullDisplayStyle { didSet { persist(nullStyle.rawValue, forKey: Key.nullStyle) } }
+    var emptyStringStyle: TableEmptyStringDisplayStyle { didSet { persist(emptyStringStyle.rawValue, forKey: Key.emptyStyle) } }
     var dataExport: WorkspaceDataExportPreferences { didSet {
-        if dataExport.isValid, let data = try? JSONEncoder().encode(dataExport) { defaults.set(data, forKey: Key.export) }
+        if dataExport.isValid, let data = try? JSONEncoder().encode(dataExport) { persist(data, forKey: Key.export) }
     } }
 
+    private func persist(_ value: Any?, forKey key: String) {
+        defaults.set(value, forKey: key)
+        onCloudConfigurationChange?()
+    }
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
         appearance = defaults.string(forKey: Key.appearance).flatMap(ApplicationAppearance.init(rawValue:)) ?? .system

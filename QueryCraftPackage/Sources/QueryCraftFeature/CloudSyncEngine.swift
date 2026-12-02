@@ -5,6 +5,7 @@ import os
 /// Platform storage behind iCloud sync (desktop SQLite, mobile JSON).
 protocol CloudSyncLocalStore: Sendable {
     func prepareLocalChanges() async throws
+    func isSyncEnabled(for key: CloudSyncKey, value: CloudSyncValue?) async throws -> Bool
     /// Current local value, or nil when it no longer exists locally.
     func value(for key: CloudSyncKey) async throws -> CloudSyncValue?
     /// Every syncable local item, used for the first upload.
@@ -17,6 +18,18 @@ protocol CloudSyncLocalStore: Sendable {
 
 extension CloudSyncLocalStore {
     func prepareLocalChanges() async throws {}
+    func isSyncEnabled(for key: CloudSyncKey, value: CloudSyncValue?) async throws -> Bool { true }
+
+    func enqueueInitialChanges(in metadata: CloudSyncMetadataStore, changedAt: Date) async throws {
+        var enabled: [CloudSyncKey] = []
+        for key in try await allKeys() {
+            if try await isSyncEnabled(for: key, value: nil) { enabled.append(key) }
+        }
+        try Task.checkCancellation()
+        // Refetching after a scope change must not manufacture pending uploads
+        // for disabled categories. Existing unsent edits keep their own version.
+        try metadata.enqueue(enabled, deleted: false, changedAt: changedAt, replaceExisting: false)
+    }
 }
 
 protocol CloudSyncEngineRunning: Sendable {
@@ -38,6 +51,10 @@ enum CloudSyncEngineEvent: Sendable {
 /// deletion recreates the item instead of losing it.
 actor CloudSyncEngine: CKSyncEngineDelegate, CloudSyncEngineRunning {
     static let zoneID = CKRecordZone.ID(zoneName: CloudSyncKey.zoneName)
+    nonisolated static func key(in recordID: CKRecord.ID) -> CloudSyncKey? {
+        guard recordID.zoneID == zoneID else { return nil }
+        return CloudSyncKey(recordName: recordID.recordName)
+    }
     private static let logger = Logger(subsystem: "io.github.future0923.QueryCraft", category: "CloudSync")
 
     private let database: CKDatabase
@@ -47,6 +64,8 @@ actor CloudSyncEngine: CKSyncEngineDelegate, CloudSyncEngineRunning {
     private let hasAccess: @Sendable () async -> Bool
     private let automaticallySync: Bool
     private var engine: CKSyncEngine?
+    private var callbackFailure: (any Error)?
+    private var needsFullRefetch = false
     /// Outbox version captured when a record was handed to CloudKit.
     private var sentVersions: [String: Int] = [:]
 
@@ -92,12 +111,7 @@ actor CloudSyncEngine: CKSyncEngineDelegate, CloudSyncEngineRunning {
         if initialMerge {
             // Epoch timestamps make existing iCloud data win over the local
             // copy; real edits recorded meanwhile keep their own time.
-            try metadata.enqueue(
-                try await local.allKeys(),
-                deleted: false,
-                changedAt: Date(timeIntervalSince1970: 0),
-                replaceExisting: false
-            )
+            try await local.enqueueInitialChanges(in: metadata, changedAt: Date(timeIntervalSince1970: 0))
         }
         try await synchronize()
     }
@@ -121,14 +135,25 @@ actor CloudSyncEngine: CKSyncEngineDelegate, CloudSyncEngineRunning {
     }
 
     private func performSynchronization() async throws {
-        guard let engine, await hasAccess(), self.engine === engine else { return }
+        guard await hasAccess(), engine != nil else { return }
+        if needsFullRefetch {
+            await engine?.cancelOperations()
+            var configuration = CKSyncEngine.Configuration(database: database, stateSerialization: nil, delegate: self)
+            configuration.automaticallySync = automaticallySync
+            engine = CKSyncEngine(configuration)
+            needsFullRefetch = false
+        }
+        guard let engine else { return }
+        callbackFailure = nil
         await report(.syncing)
         do {
             try await local.prepareLocalChanges()
-            try await engine.fetchChanges()
+            try await engine.fetchChanges(.init(scope: .zoneIDs([Self.zoneID])))
+            if let callbackFailure { throw callbackFailure }
             guard await hasAccess(), self.engine === engine else { return }
             await queueLocalChanges()
-            try await engine.sendChanges()
+            try await engine.sendChanges(.init(scope: .zoneIDs([Self.zoneID])))
+            if let callbackFailure { throw callbackFailure }
             await report(.synced(.now))
         } catch {
             Self.log(error, context: "synchronize")
@@ -142,9 +167,17 @@ actor CloudSyncEngine: CKSyncEngineDelegate, CloudSyncEngineRunning {
         guard let engine else { return }
         let entries: [CloudSyncOutboxEntry]
         do { entries = try metadata.outbox() } catch {
+            callbackFailure = error
             await report(.failed(Self.describe(error)))
             return
         }
+        // Replace a queued delete with a later save (or vice versa), including
+        // SSH account edits made while an earlier sync was offline.
+        let obsolete = entries.map { entry -> CKSyncEngine.PendingRecordZoneChange in
+            let id = entry.key.recordID(zoneID: Self.zoneID)
+            return entry.isDeletion ? .saveRecord(id) : .deleteRecord(id)
+        }
+        engine.state.remove(pendingRecordZoneChanges: obsolete)
         let pending = Set(engine.state.pendingRecordZoneChanges)
         let changes = entries.map { entry -> CKSyncEngine.PendingRecordZoneChange in
             let id = entry.key.recordID(zoneID: Self.zoneID)
@@ -158,9 +191,11 @@ actor CloudSyncEngine: CKSyncEngineDelegate, CloudSyncEngineRunning {
     // MARK: CKSyncEngineDelegate
 
     func handleEvent(_ event: CKSyncEngine.Event, syncEngine: CKSyncEngine) async {
+        guard engine === syncEngine else { return }
         do {
             switch event {
             case let .stateUpdate(update):
+                guard !needsFullRefetch else { return }
                 try metadata.setState(
                     try JSONEncoder().encode(update.stateSerialization),
                     for: CloudSyncMetadataStore.engineStateKey
@@ -181,28 +216,47 @@ actor CloudSyncEngine: CKSyncEngineDelegate, CloudSyncEngineRunning {
                     // iCloud data was cleared. Keep local data and upload it again.
                     try metadata.resetServerState()
                     syncEngine.state.add(pendingDatabaseChanges: [.saveZone(CKRecordZone(zoneID: Self.zoneID))])
-                    try metadata.enqueue(try await local.allKeys(), deleted: false, changedAt: .now, replaceExisting: false)
+                    try await local.enqueueInitialChanges(in: metadata, changedAt: .now)
                     await queueLocalChanges()
                 }
             case let .fetchedRecordZoneChanges(changes):
-                try await applyFetched(modifications: changes.modifications.map(\.record),
-                                       deletions: changes.deletions.compactMap { CloudSyncKey(recordName: $0.recordID.recordName) })
+                do {
+                    try await applyFetched(modifications: changes.modifications.map(\.record),
+                                           deletions: changes.deletions.map(\.recordID))
+                } catch {
+                    // A locked vault or failed local write must not consume the
+                    // fetch cursor and permanently lose the remote SSH account.
+                    needsFullRefetch = true
+                    try metadata.setState(nil, for: CloudSyncMetadataStore.engineStateKey)
+                    throw error
+                }
             case let .sentRecordZoneChanges(sent):
                 try await handleSent(sent, syncEngine: syncEngine)
             case let .sentDatabaseChanges(sent):
                 for failure in sent.failedZoneSaves {
+                    callbackFailure = failure.error
                     await report(.failed(Self.describe(failure.error)))
                 }
             case .didFetchChanges, .didSendChanges:
-                await report(.synced(.now))
+                break // synchronize reports success only after local application and sending
             case .willFetchChanges, .willSendChanges, .willFetchRecordZoneChanges, .didFetchRecordZoneChanges:
                 break
             @unknown default:
                 break
             }
         } catch {
+            callbackFailure = error
             await report(.failed(Self.describe(error)))
         }
+    }
+
+    func nextFetchChangesOptions(
+        _ context: CKSyncEngine.FetchChangesContext,
+        syncEngine: CKSyncEngine
+    ) async -> CKSyncEngine.FetchChangesOptions {
+        var options = context.options
+        options.scope = .zoneIDs(options.scope.contains(Self.zoneID) ? [Self.zoneID] : [])
+        return options
     }
 
     func nextRecordZoneChangeBatch(
@@ -211,8 +265,23 @@ actor CloudSyncEngine: CKSyncEngineDelegate, CloudSyncEngineRunning {
     ) async -> CKSyncEngine.RecordZoneChangeBatch? {
         guard engine === syncEngine, await hasAccess(), engine === syncEngine else { return nil }
         let scope = context.options.scope
-        let changes = syncEngine.state.pendingRecordZoneChanges.filter { scope.contains($0) }
+        var changes: [CKSyncEngine.PendingRecordZoneChange] = []
+        do {
+            for change in syncEngine.state.pendingRecordZoneChanges where scope.contains(change) {
+                let id: CKRecord.ID
+                switch change { case .saveRecord(let value), .deleteRecord(let value): id = value; @unknown default: continue }
+                guard let key = Self.key(in: id) else { continue }
+                if try await local.isSyncEnabled(for: key, value: nil) { changes.append(change) }
+                else { syncEngine.state.remove(pendingRecordZoneChanges: [change]) }
+            }
+        } catch { callbackFailure = error; return nil }
         guard !changes.isEmpty else { return nil }
+        for change in changes {
+            if case let .deleteRecord(id) = change, let key = Self.key(in: id) {
+                do { sentVersions[id.recordName] = try metadata.outboxEntry(for: key)?.version }
+                catch { callbackFailure = error; return nil }
+            }
+        }
         return await CKSyncEngine.RecordZoneChangeBatch(pendingChanges: changes) { [weak self] recordID in
             await self?.outgoingRecord(for: recordID, syncEngine: syncEngine)
         }
@@ -221,11 +290,12 @@ actor CloudSyncEngine: CKSyncEngineDelegate, CloudSyncEngineRunning {
     // MARK: Sending
 
     private func outgoingRecord(for recordID: CKRecord.ID, syncEngine: CKSyncEngine) async -> CKRecord? {
-        guard let key = CloudSyncKey(recordName: recordID.recordName) else {
+        guard let key = Self.key(in: recordID) else {
             syncEngine.state.remove(pendingRecordZoneChanges: [.saveRecord(recordID)])
             return nil
         }
         do {
+            guard try await local.isSyncEnabled(for: key, value: nil) else { return nil }
             let entry = try metadata.outboxEntry(for: key)
             guard let value = try await local.value(for: key) else {
                 // Deleted locally after the save was queued; the deletion
@@ -233,12 +303,15 @@ actor CloudSyncEngine: CKSyncEngineDelegate, CloudSyncEngineRunning {
                 syncEngine.state.remove(pendingRecordZoneChanges: [.saveRecord(recordID)])
                 return nil
             }
-            let record = try metadata.systemFieldsRecord(for: key)
-                ?? CKRecord(recordType: key.entity.rawValue, recordID: recordID)
+            guard try await local.isSyncEnabled(for: key, value: value) else { return nil }
+            let cached = try metadata.systemFieldsRecord(for: key)
+            let record = cached?.recordID == recordID ? cached!
+                : CKRecord(recordType: key.entity.rawValue, recordID: recordID)
             CloudSyncRecordCoder.encode(value, modifiedAt: entry?.changedAt ?? .now, into: record)
             sentVersions[key.recordName] = entry?.version
             return record
         } catch {
+            callbackFailure = error
             await report(.failed(Self.describe(error)))
             return nil
         }
@@ -246,33 +319,34 @@ actor CloudSyncEngine: CKSyncEngineDelegate, CloudSyncEngineRunning {
 
     private func handleSent(_ sent: CKSyncEngine.Event.SentRecordZoneChanges, syncEngine: CKSyncEngine) async throws {
         for record in sent.savedRecords {
-            guard let key = CloudSyncKey(recordName: record.recordID.recordName) else { continue }
+            guard let key = Self.key(in: record.recordID) else { continue }
             try metadata.saveSystemFields(of: record)
             try metadata.completeOutbox(key, version: sentVersions.removeValue(forKey: key.recordName))
         }
         for recordID in sent.deletedRecordIDs {
-            guard let key = CloudSyncKey(recordName: recordID.recordName) else { continue }
+            guard let key = Self.key(in: recordID) else { continue }
             try metadata.removeSystemFields(for: key)
             try metadata.completeOutbox(key, version: sentVersions.removeValue(forKey: key.recordName))
         }
         for (recordID, error) in sent.failedRecordDeletes {
-            guard let key = CloudSyncKey(recordName: recordID.recordName) else { continue }
+            guard let key = Self.key(in: recordID) else { continue }
             Self.log(error, context: "delete")
             if error.code == .unknownItem {
                 try metadata.removeSystemFields(for: key)
-                try metadata.completeOutbox(key, version: nil)
+                try metadata.completeOutbox(key, version: sentVersions.removeValue(forKey: key.recordName))
             } else if !Self.isTransient(error) {
                 await report(.failed(Self.describe(error)))
             }
         }
         for failure in sent.failedRecordSaves {
             let recordID = failure.record.recordID
-            guard let key = CloudSyncKey(recordName: recordID.recordName) else { continue }
+            guard let key = Self.key(in: recordID) else { continue }
             sentVersions.removeValue(forKey: key.recordName)
             Self.log(failure.error, context: "save \(failure.record.recordType)")
             switch failure.error.code {
             case .serverRecordChanged:
-                guard let serverRecord = failure.error.serverRecord else { continue }
+                guard let serverRecord = failure.error.serverRecord,
+                      serverRecord.recordID == recordID else { continue }
                 let localChangedAt = try metadata.outboxEntry(for: key)?.changedAt ?? .distantPast
                 try metadata.saveSystemFields(of: serverRecord)
                 if localChangedAt > CloudSyncRecordCoder.modifiedAt(of: serverRecord) {
@@ -298,21 +372,24 @@ actor CloudSyncEngine: CKSyncEngineDelegate, CloudSyncEngineRunning {
 
     // MARK: Receiving
 
-    private func applyFetched(modifications: [CKRecord], deletions: [CloudSyncKey]) async throws {
+    private func applyFetched(modifications: [CKRecord], deletions: [CKRecord.ID]) async throws {
         var changes: [CloudSyncRemoteChange] = []
         var versions: [CloudSyncKey: Int] = [:]
         for record in modifications {
-            guard let key = CloudSyncKey(recordName: record.recordID.recordName) else { continue }
+            guard let key = Self.key(in: record.recordID) else { continue }
+            guard let value = try? CloudSyncRecordCoder.decode(record),
+                  try await local.isSyncEnabled(for: key, value: value) else { continue }
             try metadata.saveSystemFields(of: record)
             let pending = try metadata.outboxEntry(for: key)
             if let pending, pending.changedAt > CloudSyncRecordCoder.modifiedAt(of: record) {
                 continue // the newer local edit is uploaded instead
             }
-            guard let value = try? CloudSyncRecordCoder.decode(record) else { continue }
             changes.append(.upsert(value))
             versions[key] = pending?.version ?? 0
         }
-        for key in deletions {
+        for recordID in deletions {
+            guard let key = Self.key(in: recordID) else { continue }
+            guard try await local.isSyncEnabled(for: key, value: nil) else { continue }
             try metadata.removeSystemFields(for: key)
             try metadata.removeDeferred(key)
             let pending = try metadata.outboxEntry(for: key)
@@ -326,6 +403,8 @@ actor CloudSyncEngine: CKSyncEngineDelegate, CloudSyncEngineRunning {
         changes.sort { $0.key.entity.applyOrder < $1.key.entity.applyOrder }
         let deferred = try await local.apply(changes)
         for change in changes {
+            let value: CloudSyncValue? = if case let .upsert(value) = change { value } else { nil }
+            guard try await local.isSyncEnabled(for: change.key, value: value) else { continue }
             try metadata.completeOutbox(change.key, version: versions[change.key])
         }
         for query in deferred {
@@ -336,11 +415,17 @@ actor CloudSyncEngine: CKSyncEngineDelegate, CloudSyncEngineRunning {
     }
 
     private func retryDeferred() async throws {
-        let waiting = try metadata.deferredSavedQueries()
+        var waiting: [CloudSyncSavedQuery] = []
+        for query in try metadata.deferredSavedQueries() {
+            let value = CloudSyncValue.savedQuery(query)
+            if try await local.isSyncEnabled(for: value.key, value: value) { waiting.append(query) }
+        }
         guard !waiting.isEmpty else { return }
         let stillWaiting = Set(try await local.apply(waiting.map { .upsert(.savedQuery($0)) }).map(\.id))
         for query in waiting where !stillWaiting.contains(query.id) {
-            try metadata.removeDeferred(.init(entity: .savedQuery, id: query.id))
+            let value = CloudSyncValue.savedQuery(query)
+            guard try await local.isSyncEnabled(for: value.key, value: value) else { continue }
+            try metadata.removeDeferred(value.key)
         }
     }
 

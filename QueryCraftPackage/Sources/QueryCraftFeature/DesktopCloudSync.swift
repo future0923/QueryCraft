@@ -18,7 +18,11 @@ public enum DesktopCloudSync {
         return CloudSyncController(
             containerIdentifier: CloudSyncController.bundleContainerIdentifier(),
             defaults: .standard,
-            makeMetadata: { try await database.cloudSyncMetadataStore() },
+            makeMetadata: {
+                let metadata = try await database.cloudSyncMetadataStore()
+                try metadata.preparePortableLibraries()
+                return metadata
+            },
             makeLocal: { metadata in
                 let credentials = KeychainCredentialStore(
                     directory: QueryCraftStorageLocation.applicationSupportDirectory,
@@ -29,7 +33,12 @@ public enum DesktopCloudSync {
                     metadata: metadata,
                     credentials: credentials,
                     snippets: { SQLSnippetStore.shared },
-                    configurations: configurationStore(metadata)
+                    configurations: configurationStore(metadata),
+                    ssh: SSHCloudSyncStore(directory: QueryCraftStorageLocation.applicationSupportDirectory,
+                                           metadata: metadata, credentials: credentials),
+                    library: CloudLibrarySync(metadata: metadata, options: .shared,
+                        adapters: [ShellScriptStore(directory: QueryCraftStorageLocation.applicationSupportDirectory).cloudAdapter()]
+                            + DataTransferLibraryStore.shared.cloudAdapters() + CloudPortableContent.shared.adapters())
                 )
             },
             hasAccess: { await CloudSyncBilling.shared.checkAccess() }
@@ -60,11 +69,29 @@ public enum DesktopCloudSync {
 
     private static var outboxObservation: AnyDatabaseCancellable?
     private static var activationObserver: NSObjectProtocol?
+    private static var sshObserver: NSObjectProtocol?
+    private static var defaultsObserver: NSObjectProtocol?
+    private static var portableObserver: NSObjectProtocol?
+    private static var draftObservation: AnyDatabaseCancellable?
 
     public static func start() {
         guard controller.isAvailableInBuild, outboxObservation == nil else { return }
+        defaultsObserver = NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification, object: nil, queue: .main) { _ in
+            Task { @MainActor in
+                guard let store = configurationSync, store.options.enabled(CloudSyncScope.preferences) else { return }
+                if (try? store.views.capture(into: store.metadata)) == true { controller.localDataChanged() }
+            }
+        }
+        CloudSyncOptions.shared.onScopeChange = { Task { await controller.scopeDidChange() } }
+        portableObserver = NotificationCenter.default.addObserver(forName: .cloudPortableDataChanged, object: nil, queue: .main) { _ in
+            Task { @MainActor in controller.localDataChanged() }
+        }
         controller.onRemoteChangesApplied = {
             NotificationCenter.default.post(name: .cloudSyncDidApplyRemoteChanges, object: nil)
+        }
+        sshObserver = NotificationCenter.default.addObserver(forName: SSHConnectionService.settingsChanged, object: nil, queue: .main) { note in
+            guard note.object as? String == QueryCraftStorageLocation.applicationSupportDirectory.path else { return }
+            Task { @MainActor in controller.localDataChanged() }
         }
         SQLSnippetStore.shared.onLocalChange = { changed, deleted in
             controller.recordLocalChanges(changed.map { .init(entity: .snippet, id: $0) }, deleted: false)
@@ -78,6 +105,10 @@ public enum DesktopCloudSync {
         Task {
             if let metadata = try? await SQLiteApplicationDatabase.shared.cloudSyncMetadataStore() {
                 try? configurationStore(metadata).prepare()
+                draftObservation = DatabaseRegionObservation(tracking: Table("recoverableDraft"))
+                    .start(in: metadata.writer, onError: { _ in }, onChange: { _ in
+                        Task { @MainActor in if CloudSyncOptions.shared.syncDrafts { controller.localDataChanged() } }
+                    })
                 // Writes from this process; MCP edits are picked up on the
                 // next activation or periodic sync.
                 outboxObservation = DatabaseRegionObservation(tracking: Table("cloudSyncOutbox"))

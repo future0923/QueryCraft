@@ -34,8 +34,26 @@ final class WorkspaceWindowManager: NSObject {
         self.credentialPrompter = credentialPrompter
         super.init()
         NSWindow.allowsAutomaticWindowTabbing = false
+        NotificationCenter.default.addObserver(self, selector: #selector(openCloudDraft(_:)), name: .cloudOpenDraft, object: nil)
         DistributedNotificationCenter.default().addObserver(self, selector: #selector(receiveMCPRequest(_:)), name: MCPDesktopBridge.notification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(cloudSyncApplied(_:)), name: .cloudSyncDidApplyRemoteChanges, object: nil)
+    }
+
+    @objc private func openCloudDraft(_ notification: Notification) {
+        guard let draft = notification.object as? CloudDraft else { return }
+        Task { @MainActor in
+            do {
+                guard try await openWorkspace(profileID: draft.connectionID, welcomeWindow: nil) else { return }
+                guard let group = groups.values.first(where: { $0.model.profileID == draft.connectionID }) else { return }
+                // A newly opened workspace connects asynchronously. Wait only for
+                // this explicit open action, never execute the imported content.
+                for _ in 0..<100 {
+                    if group.model.connectionState == .connected { break }
+                    try await Task.sleep(for: .milliseconds(100))
+                }
+                guard group.openCloudDraft(draft) else { throw CocoaError(.fileReadUnknown) }
+            } catch { NSAlert(error: error).runModal() }
+        }
     }
 
     @objc private func cloudSyncApplied(_ notification: Notification) {

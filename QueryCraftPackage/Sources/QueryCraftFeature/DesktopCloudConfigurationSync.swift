@@ -5,10 +5,14 @@ final class DesktopCloudConfigurationSync {
     let metadata: CloudSyncMetadataStore
     let preferences: ApplicationPreferences
     let policyStore: MCPPolicyStore
+    let views: CloudViewPreferences
+    let options: CloudSyncOptions
     private var applying = false
     private let defaultPreferences: [String: Data]
 
-    init(metadata: CloudSyncMetadataStore, preferences: ApplicationPreferences, policyStore: MCPPolicyStore) {
+    init(metadata: CloudSyncMetadataStore, preferences: ApplicationPreferences, policyStore: MCPPolicyStore, viewDefaults: UserDefaults = .standard, options: CloudSyncOptions = .shared) {
+        self.options = options
+        self.views = CloudViewPreferences(defaults: viewDefaults)
         self.metadata = metadata; self.preferences = preferences; self.policyStore = policyStore
         let suite = "QueryCraft.CloudPreferenceDefaults." + UUID().uuidString
         let defaults = UserDefaults(suiteName: suite)!
@@ -20,14 +24,15 @@ final class DesktopCloudConfigurationSync {
     }
 
     func capturePreferences() throws {
-        guard !applying else { return }
+        guard !applying, options.enabled(CloudSyncScope.preferences) else { return }
         try metadata.captureConfigurations(Dictionary(uniqueKeysWithValues:
             try ApplicationPreferences.cloudPreferences.map { ($0.name, try $0.read(preferences)) }), defaults: defaultPreferences, namespace: "preferences")
     }
 
     func prepare() throws {
         try capturePreferences()
-        try policyStore.withLockedPolicy { policy in try capturePolicy(policy) }
+        if options.enabled(CloudSyncScope.preferences) { try views.capture(into: metadata) }
+        if options.enabled(CloudSyncScope.mcp) { try policyStore.withLockedPolicy { policy in try capturePolicy(policy) } }
     }
 
     private func capturePolicy(_ policy: MCPPolicy) throws {
@@ -46,13 +51,15 @@ final class DesktopCloudConfigurationSync {
     }
 
     func apply(_ values: [CloudSyncConfiguration]) throws {
+        let values = values.filter { options.allows(.init(entity: .configuration, id: $0.id), configurationName: $0.name) }
         guard !values.isEmpty else { return }
         // Capture edits made while CloudKit was fetching before applying remote
         // values. Main-actor setters and the MCP file lock serialize this merge.
         try capturePreferences()
+        if options.enabled(CloudSyncScope.preferences) { try views.capture(into: metadata) }
         applying = true
         defer { applying = false }
-        for value in values where !value.name.hasPrefix(MCPCloudConfiguration.prefix) {
+        for value in values where !value.name.hasPrefix("library.v1.") && !value.name.hasPrefix(MCPCloudConfiguration.prefix) {
             guard try shouldApply(value) else { continue }
             if let field = ApplicationPreferences.cloudPreferences.first(where: { $0.name == value.name }) {
                 try field.apply(preferences, value.payload)
@@ -60,6 +67,7 @@ final class DesktopCloudConfigurationSync {
                 // a platform clamps a value or doesn't have the selected font.
                 try metadata.rememberConfiguration(.init(name: value.name, payload: field.read(preferences)))
             } else {
+                _ = try views.apply(value)
                 try metadata.rememberConfiguration(value)
             }
         }
@@ -67,7 +75,7 @@ final class DesktopCloudConfigurationSync {
         let timeoutChanged = values.contains { $0.name == "mac.preferences.v1.queryTimeout" }
         guard !mcp.isEmpty || timeoutChanged else { return }
         try policyStore.withLockedPolicy { policy in
-            try capturePolicy(policy)
+            if options.enabled(CloudSyncScope.mcp) { try capturePolicy(policy) }
             var updated = policy
             var accepted: [CloudSyncConfiguration] = []
             for value in mcp where try shouldApply(value) {

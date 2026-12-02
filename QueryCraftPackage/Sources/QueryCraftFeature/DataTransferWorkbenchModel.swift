@@ -46,7 +46,7 @@ final class DataTransferWorkbenchModel {
     @ObservationIgnored private var preparation: Task<Void, Never>?
     @ObservationIgnored private var preparationID = UUID()
 
-    init(library: DataTransferLibraryStore = .init(), manager: DataTransferManager = .shared,
+    init(library: DataTransferLibraryStore = .shared, manager: DataTransferManager = .shared,
          repository: any ConnectionProfileRepository = SQLiteConnectionProfileRepository(),
          credentials: any CredentialStore = KeychainCredentialStore(), catalog: DataTransferCatalog = .init()) {
         self.library = library; self.manager = manager; self.repository = repository; self.credentials = credentials; self.catalog = catalog

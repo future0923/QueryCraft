@@ -2,7 +2,26 @@ import Foundation
 import GRDB
 
 extension CloudSyncMetadataStore {
+    /// Older clients advanced the CloudKit cursor while ignoring these fields.
+    /// Fetch them again once before the new adapters can upload local snapshots.
+    func preparePortableLibraries() throws {
+        try writer.write { db in
+            let marker = "portableLibraries.v1"
+            guard try Data.fetchOne(db, sql: "SELECT value FROM cloudSyncState WHERE key = ?", arguments: [marker]) == nil else { return }
+            try db.execute(sql: "DELETE FROM cloudSyncState WHERE key = ?", arguments: [Self.engineStateKey])
+            try db.execute(sql: "INSERT INTO cloudSyncState(key, value) VALUES (?, ?)", arguments: [marker, Data([1])])
+        }
+    }
+
     private static let configurationPrefix = "configuration.v1."
+
+    func configurationName(for id: UUID) throws -> String? {
+        let names = try writer.read { db in
+            try String.fetchAll(db, sql: "SELECT key FROM cloudSyncState WHERE key LIKE 'configuration.v1.%'")
+        }
+        return names.lazy.map { String($0.dropFirst(Self.configurationPrefix.count)) }
+            .first { CloudSyncConfiguration(name: $0, payload: Data()).id == id }
+    }
 
     func configurations() throws -> [String: Data] {
         try writer.read { db in
@@ -16,7 +35,7 @@ extension CloudSyncMetadataStore {
 
     /// The mirror and outbox change together. First-seen settings use epoch so
     /// a newly installed Mac's defaults cannot replace existing cloud settings.
-    func captureConfigurations(_ values: [String: Data], defaults: [String: Data] = [:], namespace: String, changedAt: Date = .now) throws {
+    func captureConfigurations(_ values: [String: Data], defaults: [String: Data] = [:], namespace: String, changedAt: Date = .now, modificationDates: [String: Date] = [:]) throws {
         try writer.write { db in
             let initializedKey = "configuration.initialized.v1." + namespace
             let initial = try Data.fetchOne(db, sql: "SELECT value FROM cloudSyncState WHERE key = ?", arguments: [initializedKey]) == nil
@@ -37,7 +56,7 @@ extension CloudSyncMetadataStore {
                     ON CONFLICT(entity, entityID) DO UPDATE SET deleted = 0, changedAt = excluded.changedAt,
                         version = cloudSyncOutbox.version + 1
                     """, arguments: [key.entity.rawValue, key.id,
-                        Self.milliseconds(initial ? Date(timeIntervalSince1970: 0) : changedAt)])
+                        Self.milliseconds(initial ? Date(timeIntervalSince1970: 0) : modificationDates[name] ?? changedAt)])
             }
             try db.execute(sql: "INSERT OR IGNORE INTO cloudSyncState(key, value) VALUES (?, ?)", arguments: [initializedKey, Data()])
         }

@@ -74,7 +74,7 @@ actor SSHConnectionService {
         var saved = false
         do {
             try Task.checkCancellation()
-            if let original { try store.replace(profile, expecting: original) } else { try store.insert(profile) }
+            if let original { try store.replace(profile, expecting: original, credentialChanged: changesCredential) } else { try store.insert(profile) }
             saved = true
             try MCPPolicyStore(directory: directory).update { policy in
                 if let expectingAccess, SSHAccountAccess(id: profile.id, policy: policy) != expectingAccess {

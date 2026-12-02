@@ -17,6 +17,7 @@ final class SSHTerminalWorkspace {
     var editingConnection: SSHConnectionDraft?
     var showsSidebar: Bool { didSet { preferences.set(showsSidebar, forKey: "QueryCraftSSHTerminal.showsSidebar") } }
     var showsInspector: Bool { didSet { preferences.set(showsInspector, forKey: "QueryCraftSSHTerminal.showsInspector") } }
+    @ObservationIgnored private var cloudObserver: NSObjectProtocol?
     @ObservationIgnored private let preferences: UserDefaults
     @ObservationIgnored private var sidebarRevision = 0
     @ObservationIgnored private var inspectorRevision = 0
@@ -27,7 +28,15 @@ final class SSHTerminalWorkspace {
         showsInspector = preferences.object(forKey: "QueryCraftSSHTerminal.showsInspector") as? Bool ?? true
         accounts = SSHSettingsModel(service: service)
         scripts = ShellScriptSettingsModel(service: ShellScriptLibraryService(directory: service.directory))
+        cloudObserver = NotificationCenter.default.addObserver(forName: .cloudViewPreferencesChanged, object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor in
+                guard let self else { return }
+                self.setSidebarVisible(self.preferences.object(forKey: "QueryCraftSSHTerminal.showsSidebar") as? Bool ?? true)
+                self.setInspectorVisible(self.preferences.object(forKey: "QueryCraftSSHTerminal.showsInspector") as? Bool ?? true)
+            }
+        }
     }
+    isolated deinit { if let cloudObserver { NotificationCenter.default.removeObserver(cloudObserver) } }
     var selectedProfile: SSHConnection? { accounts.profiles.first { $0.id == selectedServer } }
     var inspectedProfile: SSHConnection? { current?.profile ?? selectedProfile }
     private func cancelScriptDispatch() {

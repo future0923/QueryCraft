@@ -396,6 +396,18 @@ final class WorkspaceWindowGroup {
         scheduleRestorationPersistence()
     }
 
+    func openCloudDraft(_ draft: CloudDraft) -> Bool {
+        guard model.profileID == draft.connectionID, let document = model.createQueryDocument() else { return false }
+        document.databaseName = draft.database
+        document.sql = draft.sql
+        restoredSelectedObject = nil
+        let item = makeTabItem(for: document)
+        tabsModel.append(item)
+        activateEditorAfterTabUpdate(item.editorContext)
+        scheduleRestorationPersistence()
+        return true
+    }
+
     func createQueryDocument() {
         if model.databaseType == .redis {
             guard let document = model.createRedisCommandDocument() else {

@@ -231,9 +231,12 @@ struct CloudSyncTests {
     }
 
     @Test func deployedSchemaDeclaresEveryWrittenField() throws {
-        let schemaURL = URL(fileURLWithPath: #filePath)
-            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-            .deletingLastPathComponent().appending(path: "Config/CloudKitSchema.ckdb")
+        // Portable test runs can carry an exact schema copy alongside the bundle.
+        // This avoids requiring XCTest to access a protected Documents checkout.
+        let schemaURL = ProcessInfo.processInfo.environment["QUERYCRAFT_CLOUD_SCHEMA_TEST_FILE"]
+            .map { URL(fileURLWithPath: $0) } ?? URL(fileURLWithPath: #filePath)
+                .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+                .deletingLastPathComponent().appending(path: "Config/CloudKitSchema.ckdb")
         let schema = try String(contentsOf: schemaURL, encoding: .utf8)
         let id = UUID()
         let values: [CloudSyncValue] = [
@@ -248,6 +251,7 @@ struct CloudSyncTests {
                               createdAt: .now, updatedAt: .now)),
             .snippet(.init(id: id, name: "n", trigger: "t", content: "c", isEnabled: true, sortIndex: 1)),
             .configuration(.init(name: "mac.mcp.v1.enabled", payload: Data("true".utf8))),
+            .sshConnection(.init(id: id, profile: Data("{}".utf8), secret: .value("s"), privateKey: .value("a2V5"))),
         ]
         for value in values {
             let record = CKRecord(recordType: value.key.entity.rawValue, recordID: value.key.recordID(zoneID: zone))

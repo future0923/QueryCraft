@@ -23,7 +23,7 @@ struct CloudConfigurationTests {
             let queue = try DatabaseQueue()
             try queue.write { try CloudSyncMetadataStore.createTables(in: $0) }
             metadata = CloudSyncMetadataStore(writer: queue)
-            bridge = DesktopCloudConfigurationSync(metadata: metadata, preferences: preferences, policyStore: policy)
+            bridge = DesktopCloudConfigurationSync(metadata: metadata, preferences: preferences, policyStore: policy, viewDefaults: defaults)
             preferences.onCloudConfigurationChange = { [weak bridge] in try? bridge?.capturePreferences() }
         }
         func clean() {
@@ -193,7 +193,8 @@ struct CloudConfigurationTests {
     }
 
     @Test func configurationRejectsMismatchedIdentity() throws {
-        let record = CKRecord(recordType: "Configuration", recordID: .init(recordName: "Configuration." + UUID().uuidString))
+        let key = CloudSyncKey(entity: .configuration, id: UUID())
+        let record = CKRecord(recordType: "Configuration", recordID: key.recordID(zoneID: CloudSyncEngine.zoneID))
         record["name"] = "mac.mcp.v1.enabled" as NSString
         record.encryptedValues["payload"] = Data("true".utf8).base64EncodedString() as NSString
         #expect(throws: (any Error).self) { try CloudSyncRecordCoder.decode(record) }

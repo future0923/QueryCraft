@@ -391,7 +391,11 @@ final class MobileDatabaseWorkspace: Identifiable {
                         createdAt: document.createdAt, updatedAt: now), schemaName: model.schemaName,
                     selectionLocation: range.location == NSNotFound ? 0 : max(0, range.location), selectionLength: max(0, range.length), needsWriteVerification: document.durableWriteFence || model.writeOutcomeUncertain)
             }, savedQueries: savedQueries, browser: browser.restoration, navigationMode: navigationMode, backupFilename: recoveryBackupURL?.lastPathComponent)
-        do { try workspaceRepository.write(state); documentMessage = nil; return true }
+        do {
+            try workspaceRepository.write(state)
+            if CloudSyncOptions.shared.syncDrafts { NotificationCenter.default.post(name: .cloudPortableDataChanged, object: nil) }
+            documentMessage = nil; return true
+        }
         catch { documentMessage = "文稿尚未保存到磁盘：" + error.localizedDescription; return false }
     }
 }

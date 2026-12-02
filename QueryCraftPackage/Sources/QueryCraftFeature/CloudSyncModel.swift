@@ -12,6 +12,7 @@ enum CloudSyncEntity: String, CaseIterable, Codable, Sendable {
     case savedQuery = "SavedQuery"
     case snippet = "Snippet"
     case configuration = "Configuration"
+    case sshConnection = "SSHConnection"
 
     /// Parents are applied before children inside one fetched batch.
     var applyOrder: Int {
@@ -21,6 +22,7 @@ enum CloudSyncEntity: String, CaseIterable, Codable, Sendable {
         case .savedQuery: 2
         case .snippet: 3
         case .configuration: 4
+        case .sshConnection: 5
         }
     }
 }
@@ -29,9 +31,24 @@ struct CloudSyncKey: Hashable, Codable, Sendable, CustomStringConvertible {
     let entity: CloudSyncEntity
     let id: UUID
 
-    static let zoneName = "QueryCraft"
+    static let zoneName = zoneName(bundleIdentifier: Bundle.main.bundleIdentifier)
 
-    var recordName: String { "\(entity.rawValue).\(id.uuidString)" }
+    /// Only shipping app identities use the user's existing cloud zone. Dev,
+    /// device proofs and unknown hosts share a separate development zone.
+    static func zoneName(bundleIdentifier: String?) -> String {
+        switch bundleIdentifier {
+        case "io.github.future0923.QueryCraft", "io.github.future0923.QueryCraft.Mobile":
+            "QueryCraft"
+        default:
+            "QueryCraftDevelopment"
+        }
+    }
+
+    /// Older production clients fetch every zone. An unrecognized entity prefix
+    /// keeps even those clients from applying Dev records in a shared container.
+    var recordName: String {
+        (Self.zoneName == "QueryCraft" ? "" : "Dev.") + "\(entity.rawValue).\(id.uuidString)"
+    }
     var description: String { recordName }
 
     init(entity: CloudSyncEntity, id: UUID) {
@@ -39,8 +56,15 @@ struct CloudSyncKey: Hashable, Codable, Sendable, CustomStringConvertible {
         self.id = id
     }
 
-    init?(recordName: String) {
-        let parts = recordName.split(separator: ".", maxSplits: 1)
+    init?(recordName: String, bundleIdentifier: String? = Bundle.main.bundleIdentifier) {
+        let name: String
+        if Self.zoneName(bundleIdentifier: bundleIdentifier) == "QueryCraft" {
+            name = recordName
+        } else {
+            guard recordName.hasPrefix("Dev.") else { return nil }
+            name = String(recordName.dropFirst(4))
+        }
+        let parts = name.split(separator: ".", maxSplits: 1)
         guard parts.count == 2,
               let entity = CloudSyncEntity(rawValue: String(parts[0])),
               let id = UUID(uuidString: String(parts[1]))
@@ -59,6 +83,16 @@ enum CloudSyncSecret: Equatable, Sendable {
     case none
     case value(String)
     case unavailable
+}
+
+/// Opaque to platforms without SSH. Credentials and key bytes are separate
+/// encrypted fields so an unavailable local secret never clears the cloud copy.
+struct CloudSyncSSHConnection: Equatable, Sendable {
+    var id: UUID
+    var profile: Data
+    var secret: CloudSyncSecret
+    var privateKey: CloudSyncSecret
+    var modifiedAt: Date = Date(timeIntervalSince1970: 0)
 }
 
 struct CloudSyncConnection: Equatable, Sendable {
@@ -145,6 +179,7 @@ enum CloudSyncValue: Equatable, Sendable {
     case savedQuery(CloudSyncSavedQuery)
     case snippet(CloudSyncSnippet)
     case configuration(CloudSyncConfiguration)
+    case sshConnection(CloudSyncSSHConnection)
 
     var key: CloudSyncKey {
         switch self {
@@ -153,6 +188,7 @@ enum CloudSyncValue: Equatable, Sendable {
         case let .savedQuery(value): .init(entity: .savedQuery, id: value.id)
         case let .snippet(value): .init(entity: .snippet, id: value.id)
         case let .configuration(value): .init(entity: .configuration, id: value.id)
+        case let .sshConnection(value): .init(entity: .sshConnection, id: value.id)
         }
     }
 }
@@ -184,6 +220,15 @@ enum CloudSyncRecordCoder {
     static func encode(_ value: CloudSyncValue, modifiedAt: Date, into record: CKRecord) {
         record[modifiedAtField] = modifiedAt as NSDate
         switch value {
+        case let .sshConnection(value):
+            record.encryptedValues["profile"] = value.profile.base64EncodedString() as NSString
+            for (field, secret) in [("secret", value.secret), ("privateKey", value.privateKey)] {
+                switch secret {
+                case .none: record.encryptedValues[field] = nil
+                case let .value(text): record.encryptedValues[field] = text as NSString
+                case .unavailable: break
+                }
+            }
         case let .connectionGroup(group):
             record["name"] = group.name as NSString
             record["sortIndex"] = group.sortIndex as NSNumber
@@ -265,6 +310,20 @@ enum CloudSyncRecordCoder {
         }
 
         switch key.entity {
+        case .sshConnection:
+            guard let encoded = record.encryptedValues["profile"] as? String,
+                  let profile = Data(base64Encoded: encoded), profile.count <= 16 * 1024 else {
+                throw CloudSyncRecordCodingError.missingField("profile")
+            }
+            let secret = record.encryptedValues["secret"] as? String
+            let keyData = record.encryptedValues["privateKey"] as? String
+            guard (secret?.utf8.count ?? 0) <= 65_536, (keyData?.utf8.count ?? 0) <= 350_000 else {
+                throw CloudSyncRecordCodingError.missingField("secret")
+            }
+            return .sshConnection(.init(id: key.id, profile: profile,
+                secret: secret.map(CloudSyncSecret.value) ?? .none,
+                privateKey: keyData.map(CloudSyncSecret.value) ?? .none,
+                modifiedAt: modifiedAt(of: record)))
         case .configuration:
             guard let encoded = record.encryptedValues["payload"] as? String,
                   let payload = Data(base64Encoded: encoded), payload.count <= 512 * 1024 else {

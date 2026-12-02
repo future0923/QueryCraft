@@ -242,11 +242,16 @@ struct CloudSyncMetadataStore: Sendable {
         try writer.write { db in
             try db.execute(sql: "DELETE FROM cloudSyncRecord")
             try db.execute(sql: "DELETE FROM cloudSyncDeferred")
+            try db.execute(sql: "DELETE FROM cloudSyncState WHERE key LIKE 'library.pending.v1.%'")
+            // Incomplete SSH routes belong to the old server/account, not to
+            // the installed local connection library.
+            try db.execute(sql: "DELETE FROM cloudSyncState WHERE key LIKE 'ssh.pending.v1.%'")
             try db.execute(sql: "DELETE FROM cloudSyncState WHERE key = ?", arguments: [Self.engineStateKey])
         }
     }
 
-    static let engineStateKey = "engineState"
+    static let engineStateKey = CloudSyncKey.zoneName == "QueryCraft"
+        ? "engineState" : "engineState." + CloudSyncKey.zoneName + ".v2"
 
     static func milliseconds(_ date: Date) -> Int64 {
         Int64((date.timeIntervalSince1970 * 1000).rounded())

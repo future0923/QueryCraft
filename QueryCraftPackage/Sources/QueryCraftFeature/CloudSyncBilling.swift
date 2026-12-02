@@ -130,7 +130,9 @@ final class CloudSyncBilling {
         if accountError != nil {
             message = fetched.contains { $0.source == .appStore && $0.allowsSync(at: now()) }
                 ? CloudSyncCopy.current.purchaseBridgePending : CloudSyncCopy.current.accountAccessFailed
-        } else if message == CloudSyncCopy.current.accountAccessFailed || message == CloudSyncCopy.current.purchaseBridgePending { message = nil }
+        } else if message == CloudSyncCopy.current.accountAccessFailed
+                    || message == CloudSyncCopy.current.purchaseBridgePending
+                    || message == CloudSyncCopy.current.accountChanged { message = nil }
 
     }
 

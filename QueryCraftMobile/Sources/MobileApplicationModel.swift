@@ -104,6 +104,22 @@ final class MobileApplicationModel {
         open(profile)
     }
 
+    func openCloudDraft(_ draft: CloudDraft) {
+        guard let profile = library.profiles.first(where: { $0.id == draft.connectionID }), profile.driver.isSQL else {
+            message = "草稿对应的 SQL 连接尚未同步或已删除，可先复制 SQL。"; return
+        }
+        showingSettings = false
+        open(profile)
+        guard let workspace, workspace.profile.id == draft.connectionID, isWorkspacePresented,
+              let document = workspace.newDocument() else {
+            message = "请先打开草稿对应的连接，再从同步草稿中打开副本。"; return
+        }
+        document.query.database = draft.database ?? profile.database
+        document.query.sql = draft.sql
+        workspace.persistWorkspace()
+        destination = .query
+    }
+
     func open(_ profile: MobileConnectionProfile, suppliedPassword: String? = nil) {
         do {
             let password = try suppliedPassword ?? sessionPasswords[profile.id] ?? passwords.password(for: profile.id)

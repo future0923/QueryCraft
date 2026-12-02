@@ -42,6 +42,8 @@ python3 scripts/notarize.py /absolute/path/QueryCraft.app --log /absolute/path/a
 
 容器为 `iCloud.io.github.future0923.QueryCraft`，Mac、iPhone、iPad 共用同一个私有数据库，同步连接配置、连接分组、保存的查询和代码片段。密码写入 CloudKit 加密字段 `secret`，随连接记录一起处理冲突与删除；本机钥匙串的访问授权仍需各设备自行完成。同步默认关闭，用户在设置中开启。
 
+2026-12-02 新增 Mac 间 SSH 连接同步：`SSHConnection` 的配置、密码/口令和私钥使用独立加密字段；该结构已在 CloudKit Console 验证、导入 Development 并部署到 Production。现有记录类型与用户数据未变化。客户端实现、测试和真机验收边界见 [SSH iCloud 同步](SSH_ICLOUD_SYNC.md)。需要安装包含本实现的新版客户端才会补传已有 SSH 连接。
+
 2026-11-30 新增 Mac 间的应用偏好与 MCP 数据库授权同步（`Configuration`，加密 `payload`），已在 CloudKit Console 校验、导入 Development 并部署到 Production；部署差异只有新增此记录类型及其索引/权限。旧客户端忽略未知记录类型；iOS/iPadOS 保留既有连接、查询、片段同步，不应用 Mac 专属配置。
 
 配置按偏好项、连接授权、分组授权分别记录，沿用同一私有数据库、同步开关、付费/试用授权和最后写入冲突规则。首次只上传非默认设置，避免新 Mac 默认值抢占旧设备设置；后续显式恢复默认和撤销授权也会同步。MCP 包继续读取现有 `mcp-policy.json`，不要求更换协议或驱动。HTTP 地址/端口/token、SSH 授权、本机安装/启动状态、客户端注册与文件授权不参与同步；各 Mac 安装 MCP 并注册客户端后使用同步的数据库授权。打开中的 MCP 设置草稿保存时合并未修改的远端字段。

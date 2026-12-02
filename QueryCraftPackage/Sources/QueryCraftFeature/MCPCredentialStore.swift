@@ -12,7 +12,8 @@ actor MCPCredentialStore: CredentialStore {
         fallback = KeychainCredentialStore(directory: directory, allowsInteraction: allowsInteraction)
         shared = Bundle.main.object(forInfoDictionaryKey: "QCSharedCredentialHelperRequired") as? Bool == true
             ? SharedKeychainCredentialStore(directory: directory) : nil
-        if Bundle.main.object(forInfoDictionaryKey: "QCCredentialHelperRequired") as? Bool == true,
+        if CredentialStorageIsolation.usesProductionLegacy(in: directory),
+           Bundle.main.object(forInfoDictionaryKey: "QCCredentialHelperRequired") as? Bool == true,
            Bundle.main.bundleIdentifier?.hasPrefix("io.github.future0923.QueryCraft.MCP") == true {
             helper = WorkspaceCredentialHelperClient(installationRoot: FileManager.default.homeDirectoryForCurrentUser
                 .appending(path: "Library/Application Support/QueryCraftCredentials/mcp-v1"))

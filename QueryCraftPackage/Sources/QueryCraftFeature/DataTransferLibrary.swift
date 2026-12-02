@@ -8,6 +8,8 @@ struct TransferTaskFolder: Codable, Equatable, Identifiable, Sendable {
     var id = UUID()
     var name: String
     var parentID: UUID?
+    var sortIndex: Int? = nil
+    var updatedAt: Date? = nil
 }
 
 struct SavedTransferTask: Codable, Equatable, Identifiable, Sendable {
@@ -15,6 +17,8 @@ struct SavedTransferTask: Codable, Equatable, Identifiable, Sendable {
     var name: String
     var folderID: UUID?
     var configuration: DataTransferConfiguration
+    var sortIndex: Int? = nil
+    var updatedAt: Date? = nil
 }
 
 struct TransferTaskLibrary: Codable, Equatable, Sendable {
@@ -55,6 +59,7 @@ struct TransferTaskLibrary: Codable, Equatable, Sendable {
 
 @MainActor @Observable
 final class DataTransferLibraryStore {
+    static let shared = DataTransferLibraryStore()
     private(set) var library = TransferTaskLibrary()
     private(set) var loadError: String?
     @ObservationIgnored let url: URL
@@ -71,17 +76,84 @@ final class DataTransferLibraryStore {
         } catch { loadError = error.localizedDescription }
     }
 
-    func update(_ mutation: (inout TransferTaskLibrary) throws -> Void) throws {
+    func reload() throws {
+        if FileManager.default.fileExists(atPath: url.path) {
+            let value = try JSONDecoder().decode(TransferTaskLibrary.self, from: Data(contentsOf: url))
+            try value.validate(); library = value
+        }
+    }
+
+    func update(recordLocalChange: Bool = true, _ mutation: (inout TransferTaskLibrary) throws -> Void) throws {
         // Never overwrite an unreadable library with an empty replacement.
         guard loadError == nil else { throw TransferFailure("任务库读取失败，请修复或备份原文件后重试。", "The task library could not be read. Repair or back up the original file first.") }
+        try reload()
         var next = library
         try mutation(&next)
+        if recordLocalChange {
+            for index in next.tasks.indices {
+                next.tasks[index].sortIndex = index
+                if library.tasks.first(where: { $0.id == next.tasks[index].id }) != next.tasks[index] { next.tasks[index].updatedAt = .now }
+            }
+            for index in next.folders.indices {
+                next.folders[index].sortIndex = index
+                if library.folders.first(where: { $0.id == next.folders[index].id }) != next.folders[index] { next.folders[index].updatedAt = .now }
+            }
+        }
         try next.validate()
         let encoder = JSONEncoder(); encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         let data = try encoder.encode(next)
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         try data.write(to: url, options: [.atomic])
         library = next
+        if recordLocalChange { NotificationCenter.default.post(name: .cloudPortableDataChanged, object: nil) }
+    }
+
+    func cloudAdapters() -> [CloudLibraryAdapter] {
+        [.init(kind: .transferFolder, read: { [self] in
+            try reload()
+            return try Dictionary(uniqueKeysWithValues: library.folders.map { ($0.id, try CloudLibraryItem.encode($0, modifiedAt: $0.updatedAt)) })
+        }, apply: { [self] id, payload in
+            try reload()
+            let item = try payload.map { try JSONDecoder().decode(TransferTaskFolder.self, from: $0) }
+            if let item {
+                guard item.id == id, item.parentID != id else { throw CocoaError(.fileReadCorruptFile) }
+                if let parent = item.parentID, !library.folders.contains(where: { $0.id == parent }) { return false }
+            } else if library.folders.contains(where: { $0.parentID == id }) || library.tasks.contains(where: { $0.folderID == id }) { return false }
+            try update(recordLocalChange: false) { state in
+                state.folders.removeAll { $0.id == id }
+                if var item {
+                    if let index = state.folders.firstIndex(where: { $0.parentID == item.parentID && $0.name.lowercased() == item.name.lowercased() }) {
+                        if state.folders[index].id.uuidString < id.uuidString { item.name += " (" + id.uuidString + ")" }
+                        else { state.folders[index].name += " (" + state.folders[index].id.uuidString + ")" }
+                    }
+                    state.folders.append(item)
+                }
+                state.folders.sort { ($0.sortIndex ?? Int.max, $0.id.uuidString) < ($1.sortIndex ?? Int.max, $1.id.uuidString) }
+            }
+            return true
+        }), .init(kind: .transferTask, read: { [self] in
+            try reload()
+            return try Dictionary(uniqueKeysWithValues: library.tasks.map { ($0.id, try CloudLibraryItem.encode($0, modifiedAt: $0.updatedAt)) })
+        }, apply: { [self] id, payload in
+            try reload()
+            let item = try payload.map { try JSONDecoder().decode(SavedTransferTask.self, from: $0) }
+            if let item {
+                guard item.id == id else { throw CocoaError(.fileReadCorruptFile) }
+                if let folder = item.folderID, !library.folders.contains(where: { $0.id == folder }) { return false }
+            }
+            try update(recordLocalChange: false) { state in
+                state.tasks.removeAll { $0.id == id }
+                if var item {
+                    if let index = state.tasks.firstIndex(where: { $0.folderID == item.folderID && $0.name.lowercased() == item.name.lowercased() }) {
+                        if state.tasks[index].id.uuidString < id.uuidString { item.name += " (" + id.uuidString + ")" }
+                        else { state.tasks[index].name += " (" + state.tasks[index].id.uuidString + ")" }
+                    }
+                    state.tasks.append(item)
+                }
+                state.tasks.sort { ($0.sortIndex ?? Int.max, $0.id.uuidString) < ($1.sortIndex ?? Int.max, $1.id.uuidString) }
+            }
+            return true
+        })]
     }
 
     func save(id: UUID?, name: String, folderID: UUID?, configuration: DataTransferConfiguration) throws -> UUID {

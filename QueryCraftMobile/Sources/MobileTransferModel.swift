@@ -55,7 +55,7 @@ final class MobileTransferModel {
     @ObservationIgnored private var credentialPreservesSelection = false
     @ObservationIgnored private var credentialQueue: [CredentialRequest] = []
     init(profiles: [MobileConnectionProfile], catalog: DataTransferCatalog = .init(), manager: DataTransferManager,
-         library: DataTransferLibraryStore = .init(), resolve: @escaping (UUID, String?) throws -> DatabaseConnectionConfiguration) {
+         library: DataTransferLibraryStore = .shared, resolve: @escaping (UUID, String?) throws -> DatabaseConnectionConfiguration) {
         self.profiles = profiles; self.catalog = catalog; self.manager = manager; self.library = library; self.resolve = resolve
     }
     var hasUnverifiedRuns: Bool { manager.runs.contains { [.uncertain, .interrupted].contains($0.status) && $0.verifiedAt == nil } }

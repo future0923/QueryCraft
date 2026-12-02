@@ -83,6 +83,27 @@ import QueryCraftMobileCore
         #expect(workspace.query.sql == "SELECT 'history'"); #expect(workspace.query.database == "history_db")
         workspace.cancelAll()
     }
+    @Test func openingCloudDraftCreatesIndependentDocumentWithoutExecution() throws {
+        let repository = MemoryWorkspaceRepository(), library = LifecycleLibrary()
+        let profile = MobileDriverSupportTests.profile(.mysql)
+        library.state = .init(profiles: [profile])
+        let app = MobileApplicationModel(repository: library, passwords: LifecyclePasswords(), workspaceRepository: repository)
+        app.open(profile, suppliedPassword: "")
+        let workspace = try #require(app.workspace), original = try #require(workspace.activeDocument)
+        original.query.sql = "SELECT 'keep local edit'"
+        let origin = UUID(), documentID = UUID()
+        let imported = CloudDraft(id: cloudStableID(origin.uuidString + "." + documentID.uuidString), origin: origin,
+            documentID: documentID, connectionID: profile.id, database: "remote_database", sql: "DELETE FROM example", updatedAt: .now)
+        app.openCloudDraft(imported)
+        #expect(workspace.documents.count == 2)
+        #expect(workspace.query.sql == imported.sql && workspace.query.database == "remote_database")
+        #expect(original.query.sql == "SELECT 'keep local edit'")
+        #expect(workspace.activeDocument?.id != documentID)
+        #expect(!workspace.query.isLoading)
+        #expect(repository.value?.documents.count == 2)
+        workspace.cancelAll()
+    }
+
     @Test func deletingWorkspaceRemovesOnlyItsOwnedArchiveAndRecoveryBackups() throws {
         let directory = URL.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -119,8 +140,9 @@ import QueryCraftMobileCore
 }
 
 @MainActor private final class LifecycleLibrary: MobileLibraryPersisting {
-    func load() throws -> MobileLibraryState { .init() }
-    func write(_ state: MobileLibraryState) throws {}
+    var state = MobileLibraryState()
+    func load() throws -> MobileLibraryState { state }
+    func write(_ state: MobileLibraryState) throws { self.state = state }
 }
 @MainActor private final class LifecyclePasswords: MobilePasswordStoring {
     func password(for id: UUID) throws -> String? { nil }

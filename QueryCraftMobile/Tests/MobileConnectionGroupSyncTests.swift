@@ -95,6 +95,45 @@ import Testing
         #expect(try metadata.outbox().isEmpty)
     }
 
+    @Test func desktopSSHRecordsDoNotBecomeMobileDatabaseConnectionsOrDeletions() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let metadata = try CloudSyncMetadataStore.standalone(at: root.appendingPathComponent("sync.sqlite"))
+        let repo = GroupTestLibrary()
+        let existing = try profile()
+        repo.state = .init(profiles: [existing])
+        let model = MobileApplicationModel(repository: repo, passwords: GroupTestPasswords())
+        let store = MobileCloudSyncStore(model: model, metadata: metadata)
+        let ssh = CloudSyncSSHConnection(id: existing.id, profile: Data("{}".utf8), secret: .value("desktop-only"), privateKey: .none)
+        _ = try await store.apply([.upsert(.sshConnection(ssh)), .delete(.init(entity: .sshConnection, id: existing.id))])
+        #expect(model.library.profiles == [existing])
+        #expect(try await store.value(for: .init(entity: .sshConnection, id: existing.id)) == nil)
+        #expect(try await store.allKeys().allSatisfy { $0.entity != .sshConnection })
+        #expect(try metadata.outbox().isEmpty)
+    }
+
+    @Test func disabledConnectionScopePreservesLocalConnectionAndQueuedDeletion() async throws {
+        let suite = "MobileConnectionScopeTests." + UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: suite)); defer { defaults.removePersistentDomain(forName: suite) }
+        let directory = URL.temporaryDirectory.appending(path: suite)
+        let metadata = try CloudSyncMetadataStore.standalone(at: directory.appending(path: "sync.sqlite"))
+        defer { try? metadata.writer.close(); try? FileManager.default.removeItem(at: directory) }
+        let library = GroupTestLibrary(), original = try profile()
+        library.state = .init(profiles: [original])
+        let model = MobileApplicationModel(repository: library, passwords: GroupTestPasswords())
+        let options = CloudSyncOptions(defaults: defaults)
+        let store = MobileCloudSyncStore(model: model, metadata: metadata, options: options)
+        let key = CloudSyncKey(entity: .connection, id: original.id)
+        try metadata.enqueue([key], deleted: true)
+        options.setEnabled(false, for: .connections)
+        _ = try await store.apply([.delete(key)])
+        #expect(model.library.profiles.map(\.id) == [original.id])
+        #expect(try await store.value(for: key) == nil)
+        #expect(try metadata.outbox().count == 1)
+        options.setEnabled(true, for: .connections)
+        #expect(try await store.value(for: key) != nil)
+    }
+
     @Test func upgradeRefetchesOnceWithoutLosingUnsentChanges() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }

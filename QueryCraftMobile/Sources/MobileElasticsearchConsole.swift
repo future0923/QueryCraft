@@ -35,7 +35,7 @@ struct MobileElasticsearchCompletion: Identifiable {
     private(set) var verificationText = ""
     private(set) var message: String?
     private(set) var completions: [MobileElasticsearchCompletion] = []
-    private(set) var history: [String] = []
+    var history: [String] { CloudPortableContent.shared.history.filter { $0.connectionID == owner.profile.id }.map(\.text) }
     private(set) var isBackgrounded = false
     @ObservationIgnored private var sourceID = UUID()
     @ObservationIgnored private var preparedParsed: [ElasticsearchConsoleParsedRequest]?
@@ -55,7 +55,15 @@ struct MobileElasticsearchCompletion: Identifiable {
     private var historyKey: String { "querycraft.es.history." + owner.profile.id.uuidString }
     init(owner: MobileElasticsearchWorkspace) {
         self.owner = owner
-        history = UserDefaults.standard.stringArray(forKey: "querycraft.es.history." + owner.profile.id.uuidString) ?? []
+        let key = "querycraft.es.history." + owner.profile.id.uuidString
+        if let legacy = UserDefaults.standard.stringArray(forKey: key) {
+            do {
+                for (index, text) in legacy.reversed().enumerated() {
+                    try CloudPortableContent.shared.recordHistory(text, connectionID: owner.profile.id, date: Date(timeIntervalSince1970: Double(index)))
+                }
+                UserDefaults.standard.removeObject(forKey: key)
+            } catch { message = error.localizedDescription }
+        }
     }
     func invalidate() { revision = UUID(); prepared = nil; preparedParsed = nil; preparedText = nil; preview = nil; preparedRevision = nil }
     @discardableResult func prepare() -> Task<Void, Never>? {
@@ -121,9 +129,7 @@ struct MobileElasticsearchCompletion: Identifiable {
                 if verification, !next.isEmpty, next.allSatisfy({ (200..<300).contains($0.response.statusCode) && $0.details.failureMessage == nil }) { verified = true }
                 if !next.isEmpty {
                     let text = try await worker.previewSource(requests)
-                    history.removeAll { $0 == text }; history.insert(text, at: 0)
-                    var budget = 0; history = Array(history.prefix(50).prefix { value in budget += value.utf8.count; return budget <= 1_048_576 })
-                    UserDefaults.standard.set(history, forKey: historyKey)
+                    try CloudPortableContent.shared.recordHistory(text, connectionID: owner.profile.id)
                 }
             } catch { message = needsVerification ? MobileElasticsearchFailure.uncertain.localizedDescription : error.localizedDescription }
             isRunning = false; isWriting = false; self.task = nil

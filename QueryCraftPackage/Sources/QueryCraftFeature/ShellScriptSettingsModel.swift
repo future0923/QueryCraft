@@ -14,7 +14,14 @@ final class ShellScriptSettingsModel {
     var error: String? { actionError ?? loadError }
     var status = ""
     private var generation = 0
-    init(service: any ShellScriptLibraryServing = ShellScriptLibraryService()) { self.service = service }
+    @ObservationIgnored private var cloudObserver: NSObjectProtocol?
+    init(service: any ShellScriptLibraryServing = ShellScriptLibraryService()) {
+        self.service = service
+        cloudObserver = NotificationCenter.default.addObserver(forName: .cloudLibraryDidApply, object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor in await self?.load(force: true) }
+        }
+    }
+    isolated deinit { if let cloudObserver { NotificationCenter.default.removeObserver(cloudObserver) } }
     var filtered: [ShellScript] {
         records.filter { search.isEmpty || ($0.name + " " + $0.description).localizedCaseInsensitiveContains(search) }
     }

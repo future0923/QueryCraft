@@ -40,7 +40,7 @@ struct CloudSyncCopy: Sendable {
 
     var title: String { text("iCloud 同步", "iCloud Sync") }
     var syncHeadline: String { text("换台设备，接着工作", "Pick up on any device") }
-    var syncOverview: String { text("连接、密码、保存的查询与代码片段，在 Mac、iPhone 和 iPad 间同步；Mac 之间还同步应用设置与 MCP 数据库权限。", "Sync connections, passwords, saved queries and snippets across Mac, iPhone and iPad, plus app settings and MCP database permissions between Macs.") }
+    var syncOverview: String { text("连接、查询及其他工作配置可按需同步，在“同步内容”中选择。", "Sync connections, queries and other work settings as needed. Choose categories in Sync Content.") }
     var chooseSyncPlan: String { text("同步方案", "Sync Plans") }
     var trialShortTerms: String { text("同一 iCloud 账户共享试用，不自动扣款。到期仅暂停同步，本地功能永久免费。", "One trial across your iCloud devices. No automatic charge. Only sync pauses when it ends; local features stay free.") }
     var purchaseHelp: String { text("购买与授权", "Purchases and Access") }
@@ -54,10 +54,8 @@ struct CloudSyncCopy: Sendable {
     }
     var toggle: String { text("通过 iCloud 同步", "Sync with iCloud") }
     var summary: String {
-        text(
-            "连接配置、密码、保存的查询和代码片段会在你的 Mac、iPhone 和 iPad 之间自动同步。Mac 之间还会同步应用设置和 MCP 数据库权限；HTTP 密钥、SSH 权限与客户端安装各自保留在本机。密码使用 iCloud 端到端加密保存。",
-            "Connections, passwords, saved queries and snippets sync automatically between your Mac, iPhone and iPad. App settings and MCP database permissions also sync between Macs; HTTP credentials, SSH grants and client installations stay on each Mac. Passwords are end-to-end encrypted in iCloud."
-        )
+        text("在“同步内容”中选择本设备需要的项目，可随时调整。关闭某项不会删除已有数据。",
+             "Choose what this device syncs in Sync Content. Change your selection at any time; turning a category off keeps existing data.")
     }
     var syncNow: String { text("立即同步", "Sync Now") }
     var syncing: String { text("正在同步…", "Syncing…") }

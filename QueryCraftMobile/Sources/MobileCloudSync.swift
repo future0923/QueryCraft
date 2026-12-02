@@ -10,14 +10,54 @@ import UIKit
 final class MobileCloudSyncStore: CloudSyncLocalStore {
     private weak var model: MobileApplicationModel?
     private let metadata: CloudSyncMetadataStore
+    private let library: CloudLibrarySync
+    private let options: CloudSyncOptions
+    private let configurations: MobileCloudConfigurationSync?
 
-    init(model: MobileApplicationModel, metadata: CloudSyncMetadataStore) {
+    init(model: MobileApplicationModel, metadata: CloudSyncMetadataStore, options: CloudSyncOptions = .shared) {
+        self.options = options
         self.model = model
         self.metadata = metadata
+        self.library = CloudLibrarySync(metadata: metadata, options: options,
+            adapters: DataTransferLibraryStore.shared.cloudAdapters() + CloudPortableContent.shared.adapters())
+        self.configurations = try? MobileCloudConfigurationSync(metadata: metadata, preferences: .shared, editor: .shared, options: options)
+        let changed: () -> Void = { [weak configurations] in
+            try? configurations?.prepare()
+            MobileCloudSync.controller?.localDataChanged()
+        }
+        MobilePreferences.shared.onCloudConfigurationChange = changed
+        MobileEditorPreferences.shared.onCloudConfigurationChange = changed
+    }
+
+    func prepareLocalChanges() async throws {
+        guard let model else { throw CancellationError() }
+        if options.enabled(CloudSyncScope.connections) || options.syncDrafts {
+            guard model.libraryLoaded else { throw CocoaError(.fileReadCorruptFile) }
+        }
+        if options.syncDrafts {
+            let drafts = try model.library.profiles.flatMap {
+                guard let archive = try model.workspaceRepository.load(profileID: $0.id) else { return [RecoverableDraft]() }
+                return archive.documents.filter { document in
+                    guard let savedID = document.metadata.savedQueryID,
+                          let saved = archive.savedQueries.first(where: { $0.id == savedID }) else { return true }
+                    return saved.sql != document.draft.sql || saved.defaultDatabase != document.draft.defaultDatabase
+                }.map(\.draft)
+            }
+            try CloudPortableContent.shared.collectDrafts(drafts, origin: options.deviceID)
+        }
+        try configurations?.prepare()
+        try await library.prepare()
+    }
+    func isSyncEnabled(for key: CloudSyncKey, value: CloudSyncValue?) async throws -> Bool {
+        let name: String?
+        if case let .configuration(config) = value { name = config.name }
+        else if key.entity == .configuration { name = try metadata.configurationName(for: key.id) }
+        else { name = nil }
+        return options.allows(key, configurationName: name)
     }
 
     func value(for key: CloudSyncKey) async throws -> CloudSyncValue? {
-        guard let model else { return nil }
+        guard let model, try await isSyncEnabled(for: key, value: nil) else { return nil }
         switch key.entity {
         case .connectionGroup:
             return model.library.connectionGroups.first(where: { $0.id == key.id }).map(CloudSyncValue.connectionGroup)
@@ -34,7 +74,9 @@ final class MobileCloudSyncStore: CloudSyncLocalStore {
             }
             return nil
         case .configuration:
-            return nil // macOS settings; leave the server record untouched.
+            return try metadata.configurations().map { CloudSyncConfiguration(name: $0.key, payload: $0.value) }
+                .first { $0.id == key.id }.map(CloudSyncValue.configuration)
+        case .sshConnection: return nil
         case .snippet:
             return SQLSnippetStore.shared.cloudSyncValue(id: key.id).map(CloudSyncValue.snippet)
         }
@@ -47,11 +89,25 @@ final class MobileCloudSyncStore: CloudSyncLocalStore {
         let queries = profiles.flatMap { model.cloudSavedQueries(profileID: $0.id) }
             .map { CloudSyncKey(entity: .savedQuery, id: $0.id) }
         let snippets = SQLSnippetStore.shared.snippets.map { CloudSyncKey(entity: .snippet, id: $0.id) }
-        return connections + queries + snippets
+        let configurations = try metadata.activeConfigurationNames().map {
+            CloudSyncKey(entity: .configuration, id: CloudSyncConfiguration(name: $0, payload: Data()).id)
+        }
+        return connections + queries + snippets + configurations
     }
 
     func apply(_ changes: [CloudSyncRemoteChange]) async throws -> [CloudSyncSavedQuery] {
         guard let model else { return [] }
+        var enabledChanges: [CloudSyncRemoteChange] = []
+        for change in changes {
+            let value: CloudSyncValue? = if case let .upsert(value) = change { value } else { nil }
+            if try await isSyncEnabled(for: change.key, value: value) { enabledChanges.append(change) }
+        }
+        let changes = enabledChanges
+        let values = changes.compactMap { change -> CloudSyncConfiguration? in
+            if case let .upsert(.configuration(value)) = change { return value }; return nil
+        }
+        try await library.apply(values)
+        try configurations?.apply(values)
         var connections: [CloudSyncConnection] = []
         var groups: [CloudSyncConnectionGroup] = []
         var deletedGroups = Set<UUID>()
@@ -67,22 +123,22 @@ final class MobileCloudSyncStore: CloudSyncLocalStore {
                 queries.append(SavedQuery(id: value.id, connectionProfileID: value.connectionID,
                                           defaultDatabase: value.defaultDatabase, name: value.name, sql: value.sql,
                                           createdAt: value.createdAt, updatedAt: value.updatedAt))
-            case .upsert(.configuration): break
+            case .upsert(.configuration), .upsert(.sshConnection): break
             case let .upsert(.snippet(value)): snippets.append(value)
             case let .upsert(.connectionGroup(value)): groups.append(value)
             case let .delete(key):
                 switch key.entity {
                 case .connection: deletedConnections.insert(key.id)
                 case .savedQuery: deletedQueries.insert(key.id)
-                case .configuration: break
+                case .configuration, .sshConnection: break
                 case .snippet: deletedSnippets.append(key.id)
                 case .connectionGroup: deletedGroups.insert(key.id)
                 }
             }
         }
-        try model.applyCloudConnectionGroups(groups, deletions: deletedGroups)
-        try model.applyCloudConnections(connections, deletions: deletedConnections)
-        let waiting = try model.applyCloudSavedQueries(queries, deletions: deletedQueries)
+        if !groups.isEmpty || !deletedGroups.isEmpty { try model.applyCloudConnectionGroups(groups, deletions: deletedGroups) }
+        if !connections.isEmpty || !deletedConnections.isEmpty { try model.applyCloudConnections(connections, deletions: deletedConnections) }
+        let waiting = queries.isEmpty && deletedQueries.isEmpty ? [] : try model.applyCloudSavedQueries(queries, deletions: deletedQueries)
         if !snippets.isEmpty || !deletedSnippets.isEmpty {
             let followUp = SQLSnippetStore.shared.applyRemoteChanges(upserts: snippets, deletions: deletedSnippets)
             try metadata.enqueue(followUp.changed.map { .init(entity: .snippet, id: $0) }, deleted: false)
@@ -124,6 +180,8 @@ final class MobileCloudSyncStore: CloudSyncLocalStore {
 enum MobileCloudSync {
     private(set) static var controller: CloudSyncController?
     private static var activationObserver: NSObjectProtocol?
+    private static var openDraftObserver: NSObjectProtocol?
+    private static var portableObserver: NSObjectProtocol?
 
     static func start(model: MobileApplicationModel) {
         guard controller == nil else { return }
@@ -136,6 +194,7 @@ enum MobileCloudSync {
             makeMetadata: {
                 let metadata = try CloudSyncMetadataStore.standalone(at: metadataURL)
                 try prepareConnectionGroups(in: metadata)
+                try metadata.preparePortableLibraries()
                 return metadata
             },
             makeLocal: { [weak model] metadata in
@@ -145,6 +204,14 @@ enum MobileCloudSync {
             hasAccess: { await CloudSyncBilling.shared.checkAccess() }
         )
         controller = created
+        openDraftObserver = NotificationCenter.default.addObserver(forName: .cloudOpenDraft, object: nil, queue: .main) { [weak model] note in
+            guard let draft = note.object as? CloudDraft else { return }
+            Task { @MainActor in model?.openCloudDraft(draft) }
+        }
+        CloudSyncOptions.shared.onScopeChange = { Task { await created.scopeDidChange() } }
+        portableObserver = NotificationCenter.default.addObserver(forName: .cloudPortableDataChanged, object: nil, queue: .main) { _ in
+            Task { @MainActor in created.localDataChanged() }
+        }
         guard created.isAvailableInBuild else { return }
         model.localChangesDidOccur = { keys, deleted in
             created.recordLocalChanges(keys, deleted: deleted)
@@ -207,6 +274,7 @@ struct MobileCloudSyncSettingsView: View {
             } footer: {
                 Text(controller.isEnabled ? "\(copy.syncOverview)\n\(copy.localDataKept)" : copy.syncOverview)
             }
+            CloudPortableSettingsSection()
             CloudSyncPurchaseSection(billing: .shared, onAccessChanged: { controller.applicationBecameActive() })
         }
         .mobileSettingsCanvas()

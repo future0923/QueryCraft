@@ -42,6 +42,7 @@ final class CloudSyncController {
     @ObservationIgnored private var startTask: Task<Void, Never>?
     @ObservationIgnored private var activationTask: Task<Void, Never>?
     @ObservationIgnored private var generation = 0
+    @ObservationIgnored private var scopeStopTask: Task<Void, Never>?
     @ObservationIgnored private let accountAvailable: @Sendable (String) async throws -> Bool
     @ObservationIgnored private let makeEngine: @Sendable (CloudSyncEngineDependencies) -> any CloudSyncEngineRunning
 
@@ -174,6 +175,9 @@ final class CloudSyncController {
         pushTask = Task { [weak self] in
             do { try await Task.sleep(for: .seconds(2)) }
             catch { return }
+            // Only debounce sleeping work. Applying cloud changes can itself
+            // notify the outbox observer; it must not cancel the active fetch.
+            self?.pushTask = nil
             await self?.syncNow()
         }
     }
@@ -186,6 +190,23 @@ final class CloudSyncController {
         }
     }
 
+    /// Re-fetch optional records skipped by the old scope, retaining pending edits.
+    func scopeDidChange() async {
+        defaults.set(true, forKey: CloudSyncOptions.needsRefetchKey)
+        generation += 1
+        let current = generation
+        pushTask?.cancel(); startTask?.cancel(); startTask = nil
+        activationTask?.cancel(); activationTask = nil
+        let previous = engine; engine = nil
+        let priorStop = scopeStopTask
+        let stopping = Task { await priorStop?.value; await previous?.stop() }
+        scopeStopTask = stopping
+        await stopping.value
+        guard current == generation else { return }
+        scopeStopTask = nil
+        await startIfEnabled()
+    }
+
     // MARK: Private
 
     private func resolvedMetadata() async throws -> CloudSyncMetadataStore {
@@ -196,6 +217,7 @@ final class CloudSyncController {
     }
 
     private func start() async {
+        await scopeStopTask?.value
         guard engine == nil, let containerIdentifier, isEnabled else { return }
         if let startTask { await startTask.value; return }
         let current = generation
@@ -224,6 +246,10 @@ final class CloudSyncController {
             }
             let metadata = try await resolvedMetadata()
             guard current == generation, isEnabled, !Task.isCancelled else { return }
+            if defaults.bool(forKey: CloudSyncOptions.needsRefetchKey) {
+                try metadata.setState(nil, for: CloudSyncMetadataStore.engineStateKey)
+                defaults.set(false, forKey: CloudSyncOptions.needsRefetchKey)
+            }
             let isFirstSync = try metadata.state(CloudSyncMetadataStore.engineStateKey) == nil
             let engine = makeEngine(.init(
                 containerIdentifier: containerIdentifier, metadata: metadata, local: makeLocal(metadata),

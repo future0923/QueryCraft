@@ -35,6 +35,7 @@ struct CloudSyncSettingsPane: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
+            CloudPortableSettingsSection()
             CloudSyncPurchaseSection(billing: .shared, onAccessChanged: { controller.applicationBecameActive() })
         }
         .formStyle(.grouped)

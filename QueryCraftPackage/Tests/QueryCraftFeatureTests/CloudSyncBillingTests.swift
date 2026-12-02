@@ -125,6 +125,17 @@ struct CloudSyncBillingTests {
         #expect(store.purchases == 0)
     }
 
+    @Test func successfulAccountRevalidationClearsStaleAccountChangedMessage() async {
+        let billing = CloudSyncBilling(mode: .direct, store: PurchaseFixture(), account: BridgeFixture())
+        await billing.refresh()
+        billing.accountChanged()
+        #expect(!billing.hasAccess)
+        #expect(billing.message == CloudSyncCopy.current.accountChanged)
+        await billing.refresh()
+        #expect(billing.hasAccess)
+        #expect(billing.message == nil)
+    }
+
     @Test func accountTrialIsExplicitAndSwitchClearsIt() async {
         let account = AccountFixture()
         let billing = CloudSyncBilling(mode: .appStore, store: PurchaseFixture(), account: account)
@@ -456,6 +467,67 @@ struct CloudSyncBillingTests {
         #expect(try fixture.metadata.outbox().count == 1)
     }
 
+    @Test func rapidScopeChangesWaitForOldEngineAndRestartOnlyOnce() async throws {
+        let fixture = try SyncFixture(), controller = fixture.controller()
+        await controller.setEnabled(true)
+        let entered = AsyncTestEvent(), release = AsyncTestEvent()
+        await fixture.engine.setStopBarrier(entered: entered, release: release)
+        let first = Task { await controller.scopeDidChange() }
+        await entered.wait()
+        let second = Task { await controller.scopeDidChange() }
+        await Task.yield()
+        #expect(await fixture.engine.starts == 1)
+        await release.signal()
+        await first.value; await second.value
+        #expect(await fixture.engine.starts == 2)
+        #expect(try fixture.metadata.outbox().count == 1)
+        await controller.setEnabled(false)
+    }
+
+    @Test func outboxNotificationDoesNotCancelAnAlreadyRunningDebouncedSync() async throws {
+        let fixture = try SyncFixture(), controller = fixture.controller()
+        await controller.setEnabled(true)
+        let entered = AsyncTestEvent(), release = AsyncTestEvent(), completed = AsyncTestEvent()
+        await fixture.engine.setSyncBarrier(entered: entered, release: release, completed: completed)
+        controller.localDataChanged()
+        await entered.wait()
+        controller.localDataChanged()
+        await release.signal(); await completed.wait()
+        #expect(await fixture.engine.syncWasCancelled == false)
+        await controller.setEnabled(false)
+    }
+
+    @Test func turningOffDuringScopeRestartStillRefetchesOnNextEnable() async throws {
+        let fixture = try SyncFixture(), controller = fixture.controller()
+        await controller.setEnabled(true)
+        try fixture.metadata.setState(Data([8]), for: CloudSyncMetadataStore.engineStateKey)
+        let entered = AsyncTestEvent(), release = AsyncTestEvent()
+        await fixture.engine.setStopBarrier(entered: entered, release: release)
+        let changing = Task { await controller.scopeDidChange() }
+        await entered.wait()
+        await controller.setEnabled(false)
+        await release.signal(); await changing.value
+        await controller.setEnabled(true)
+        #expect(try fixture.metadata.state(CloudSyncMetadataStore.engineStateKey) == nil)
+        #expect(try fixture.metadata.outbox().count == 1)
+        await controller.setEnabled(false)
+    }
+
+    @Test func scopeChangeRefetchesWithoutDroppingQueuedEdits() async throws {
+        let fixture = try SyncFixture(), controller = fixture.controller()
+        await controller.setEnabled(true)
+        try fixture.metadata.setState(Data([1, 2, 3]), for: CloudSyncMetadataStore.engineStateKey)
+        await controller.scopeDidChange()
+        #expect(await fixture.engine.stops == 1)
+        #expect(await fixture.engine.starts == 2)
+        #expect(try fixture.metadata.state(CloudSyncMetadataStore.engineStateKey) == nil)
+        #expect(try fixture.metadata.outbox().count == 1)
+        await controller.setEnabled(false)
+        await controller.scopeDidChange()
+        #expect(await fixture.engine.starts == 2)
+        #expect(try fixture.metadata.outbox().count == 1)
+    }
+
     @Test func deniedSyncDoesNotOpenCloudKitOrChangeTheOutbox() async throws {
         let fixture = try SyncFixture()
         fixture.allowed = false
@@ -586,8 +658,28 @@ private actor SyncEngineFixture: CloudSyncEngineRunning {
     var stops = 0
     var syncs = 0
     func start(initialMerge: Bool) { starts += 1 }
-    func stop() { stops += 1 }
-    func synchronize() { syncs += 1 }
+    private var stopEntered: AsyncTestEvent?
+    private var stopRelease: AsyncTestEvent?
+    func setStopBarrier(entered: AsyncTestEvent, release: AsyncTestEvent) { stopEntered = entered; stopRelease = release }
+    func stop() async {
+        stops += 1
+        await stopEntered?.signal()
+        await stopRelease?.wait()
+        stopEntered = nil; stopRelease = nil
+    }
+    private var syncEntered: AsyncTestEvent?
+    private var syncRelease: AsyncTestEvent?
+    private var syncCompleted: AsyncTestEvent?
+    var syncWasCancelled = false
+    func setSyncBarrier(entered: AsyncTestEvent, release: AsyncTestEvent, completed: AsyncTestEvent) {
+        syncEntered = entered; syncRelease = release; syncCompleted = completed
+    }
+    func synchronize() async {
+        syncs += 1
+        await syncEntered?.signal(); await syncRelease?.wait()
+        syncWasCancelled = Task.isCancelled
+        await syncCompleted?.signal()
+    }
 }
 
 private struct EmptySyncFixture: CloudSyncLocalStore {
