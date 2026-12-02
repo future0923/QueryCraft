@@ -6,7 +6,7 @@ No QueryCraft account or purchase is required to create connections, use the SQL
 ICLOUD SYNCHRONIZATION AND IN-APP PURCHASES
 Open QueryCraft > Settings > iCloud Sync. Sign in to iCloud in macOS System Settings to use synchronization. The app offers a 30-day synchronization trial, monthly/six-month/annual auto-renewable subscriptions, and a non-consumable lifetime purchase. The trial itself does not start a paid subscription. Prices are displayed using StoreKit. Restore Purchases and Manage Subscription are available in this section. Expiration or cancellation does not remove local database features or delete local data.
 
-Synchronization includes connections, groups, saved queries, code snippets and credentials. Each device uses its own local file authorizations; a selected SSH key file is not uploaded or granted access on another Mac automatically. The licensing service verifies Apple transactions and associates synchronization access with the same iCloud account. It does not receive the user's database query results or database passwords.
+Users choose which categories to sync on each device. On Mac, enabling sync with SSH Connections selected stores existing and new SSH profiles, saved passwords, key passphrases and readable private key contents in encrypted fields in the user's private CloudKit database. File bookmarks and SSH agent socket paths stay on each Mac. Other categories include database connections and saved queries, snippets, transfer task definitions and preferences. Mac also supports Shell scripts and MCP database permissions. SQL drafts and Elasticsearch request history are opt-in. The licensing service verifies Apple transactions and associates synchronization access with the same iCloud account. It does not receive the user's database query results or database passwords.
 
 MAC APP SANDBOX
 All database drivers and SSH native components are included in the app bundle and updated only with the app. The Mac App Store build does not use Sparkle, download executable plugins, install an external MCP executable, or register a LaunchAgent.
@@ -17,7 +17,7 @@ User-selected file access supports imports/exports, SSH key/config selection and
 
 REVIEW PATH
 1. Launch the app and choose Create Connection to inspect supported database types.
-2. Connect to a test server you control, open a database and a query tab, and run a read-only query. Write operations retain the app's existing safety controls.
+2. For a live read-only sample, choose MySQL. Connect to relational.fel.cvut.cz on port 3306, username guest, password ctu-relational, database classicmodels. This is the Czech Technical University's public synthetic ClassicModels teaching dataset. Open a query tab and run SELECT COUNT(*) FROM products; the verified result was 110. Sample connection details are also published at https://relational.fel.cvut.cz/dataset/ClassicModels. The Mac screenshots use a separate local PostgreSQL fixture.
 3. Open Settings > Plugins to inspect the bundled components.
 4. Open Settings > MCP to inspect permissions and HTTP configuration.
 5. Open Settings > iCloud Sync to inspect the trial, purchase, restore and subscription-management flows. Use the same iCloud account on a second device to verify synchronization and shared access.
