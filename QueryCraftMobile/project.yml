@@ -403,6 +403,7 @@ targets:
         INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents: YES
         INFOPLIST_KEY_NSLocalNetworkUsageDescription: 连接你指定的数据库服务器。
         INFOPLIST_FILE: CloudSyncInfo.plist
+        QUERYCRAFT_CLOUD_BILLING_MODE: preview
         QUERYCRAFT_CLOUD_CONTAINER: iCloud.io.github.future0923.QueryCraft
         CODE_SIGN_ENTITLEMENTS: QueryCraftMobile.entitlements
         INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight
@@ -413,6 +414,9 @@ targets:
       configs:
         Release:
           PRODUCT_BUNDLE_IDENTIFIER: io.github.future0923.QueryCraft.Mobile
+          MARKETING_VERSION: 0.1.18
+          CURRENT_PROJECT_VERSION: 29
+          QUERYCRAFT_CLOUD_BILLING_MODE: appStore
 
   QueryCraftMobileProofTests:
     type: bundle.unit-test

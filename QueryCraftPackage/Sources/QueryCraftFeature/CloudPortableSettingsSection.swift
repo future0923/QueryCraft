@@ -9,13 +9,24 @@ import UIKit
 struct CloudPortableSettingsSection: View {
     @Bindable private var options: CloudSyncOptions
     private let content: CloudPortableContent
+    #if os(macOS)
     @State private var showsInbox = false
     @State private var showsScopes = false
+    #endif
     init(options: CloudSyncOptions = .shared, content: CloudPortableContent = .shared) {
         self.options = options; self.content = content
     }
     var body: some View {
         Section {
+            #if os(iOS)
+            NavigationLink {
+                CloudSyncScopeView(options: options)
+            } label: {
+                LabeledContent("同步内容", value: "已选 \(options.selectedCount) / \(CloudSyncScope.available.count) 项")
+            }
+            .accessibilityIdentifier("sync.scopes")
+            NavigationLink("查看草稿与历史") { CloudPortableInboxView(content: content) }
+            #else
             Button { showsScopes = true } label: {
                 HStack {
                     Text("同步内容")
@@ -27,11 +38,27 @@ struct CloudPortableSettingsSection: View {
             Button { showsInbox = true } label: {
                 Text("查看草稿与历史").fixedSize(horizontal: false, vertical: true)
             }.buttonStyle(.borderless)
+            #endif
         } footer: {
             Text("按类别选择当前设备要同步的内容，关闭后保留已有数据。")
         }
+        #if os(macOS)
         .sheet(isPresented: $showsScopes) { CloudSyncScopeView(options: options) }
         .sheet(isPresented: $showsInbox) { CloudPortableInboxView(content: content) }
+        #endif
+    }
+}
+
+/// macOS opens these views in independent sheets. On iOS both destinations
+/// share the settings navigation stack, even when Form recycles its rows.
+private struct CloudPortableNavigation<Content: View>: View {
+    @ViewBuilder var content: () -> Content
+    var body: some View {
+        #if os(macOS)
+        NavigationStack { content() }
+        #else
+        content()
+        #endif
     }
 }
 
@@ -39,7 +66,7 @@ struct CloudSyncScopeView: View {
     @Bindable var options: CloudSyncOptions
     @Environment(\.dismiss) private var dismiss
     var body: some View {
-        NavigationStack {
+        CloudPortableNavigation {
             Form {
                 Section("连接与内容") {
                     rows([.connections, .ssh, .snippets, .shell, .transfer])
@@ -95,7 +122,7 @@ struct CloudPortableInboxView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var failure: String?
     var body: some View {
-        NavigationStack {
+        CloudPortableNavigation {
             List {
                 if let error = failure ?? content.error { Text(error).foregroundStyle(.red) }
                 Section("SQL 草稿") {

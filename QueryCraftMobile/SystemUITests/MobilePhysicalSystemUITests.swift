@@ -248,3 +248,47 @@ import XCTest
         capture("physical-settings-export-defaults")
     }
 }
+
+@MainActor final class MobileSyncNavigationTests: XCTestCase {
+    func testSyncContentStaysOpenAndRemembersSelection() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launch()
+        func openSyncSettings() {
+            let settings = app.buttons["openSettings"]
+            XCTAssertTrue(settings.waitForExistence(timeout: 10))
+            settings.tap()
+            app.buttons["settings.cloudSync"].tap()
+        }
+        func openScopes() {
+            app.buttons["sync.scopes"].tap()
+            XCTAssertTrue(app.navigationBars["同步内容"].waitForExistence(timeout: 5))
+        }
+        openSyncSettings()
+        openScopes()
+        let toggle = app.switches["sync.scope.drafts"].firstMatch
+        let original = try XCTUnwrap(toggle.value as? String)
+        func tapSwitch() {
+            // The accessible row includes the label. Tap the native trailing switch.
+            toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap()
+        }
+        tapSwitch()
+        let updated = original == "1" ? "0" : "1"
+        XCTAssertEqual(toggle.value as? String, updated)
+        app.buttons["完成"].firstMatch.tap()
+        openScopes()
+        XCTAssertEqual(toggle.value as? String, updated)
+        app.terminate()
+        app.launch()
+        openSyncSettings()
+        openScopes()
+        XCTAssertEqual(toggle.value as? String, updated)
+        tapSwitch()
+        XCTAssertEqual(toggle.value as? String, original)
+        app.buttons["完成"].firstMatch.tap()
+        app.buttons["查看草稿与历史"].tap()
+        XCTAssertTrue(app.navigationBars["同步草稿与历史"].waitForExistence(timeout: 5))
+        app.buttons["完成"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["sync.scopes"].exists)
+    }
+}
