@@ -50,6 +50,7 @@ struct WorkspaceDatabaseObjectDetailContent: View {
     let pasteRows: WorkspaceGridPasteRowsAction?
     let selectRowsForActions: @MainActor (IndexSet) -> Void
     var kafkaCopyAction: WorkspaceKafkaMessageCopyAction? = nil
+    var columnVisibility: WorkspaceGridColumnVisibility? = nil
     var sqlHeaderScope: String? = nil
     let canEditSchema: Bool
     let schemaEditingDescriptor: WorkspaceDatabaseSchemaEditingDescriptor
@@ -115,6 +116,7 @@ struct WorkspaceDatabaseObjectDetailContent: View {
             pasteRows: pasteRows,
             selectRowsForActions: selectRowsForActions,
             kafkaCopyAction: kafkaCopyAction,
+            columnVisibility: columnVisibility,
             sqlHeaderScope: sqlHeaderScope,
             canEditSchema: canEditSchema,
             schemaEditingDescriptor: schemaEditingDescriptor,

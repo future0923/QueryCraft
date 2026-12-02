@@ -49,6 +49,7 @@ struct WorkspaceDatabaseObjectDetailTabRoot: Equatable, View {
     let pasteRows: WorkspaceGridPasteRowsAction?
     let selectRowsForActions: @MainActor (IndexSet) -> Void
     var kafkaCopyAction: WorkspaceKafkaMessageCopyAction? = nil
+    var columnVisibility: WorkspaceGridColumnVisibility? = nil
     var sqlHeaderScope: String? = nil
     let canEditSchema: Bool
     let schemaEditingDescriptor: WorkspaceDatabaseSchemaEditingDescriptor
@@ -91,6 +92,7 @@ struct WorkspaceDatabaseObjectDetailTabRoot: Equatable, View {
                 && lhs.rowActionKind == rhs.rowActionKind
             && lhs.supportsDatabaseSorting == rhs.supportsDatabaseSorting
                 && lhs.kafkaCopyAction?.topic == rhs.kafkaCopyAction?.topic
+                && lhs.columnVisibility == rhs.columnVisibility
                 && lhs.sqlHeaderScope == rhs.sqlHeaderScope
                 && WorkspaceDatabaseDataView.statesRenderEqually(
                     lhs.dataState,
@@ -150,6 +152,7 @@ struct WorkspaceDatabaseObjectDetailTabRoot: Equatable, View {
                 pasteRows: pasteRows,
                 selectRowsForActions: selectRowsForActions,
                 kafkaCopyAction: kafkaCopyAction,
+                columnVisibility: columnVisibility,
                 sqlHeaderScope: sqlHeaderScope
             )
             .equatable()

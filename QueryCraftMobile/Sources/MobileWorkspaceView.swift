@@ -142,8 +142,12 @@ struct MobileWorkspaceView: View {
                 }, timestampScope: model.resultID.uuidString,
                 exportScopeDescription: model.preview?.isTruncated == true ? "当前查询预览（已截断）" : "当前查询结果",
                 editing: model.editing, editingPage: model.editingPage, readOnlyReason: model.editing?.editingRestriction ?? model.editingMessage, dataRevision: model.resultRevision.uuidString,
-                tableExportSnapshot: model.queryExportSnapshot, retainedViewport: model.resultViewport, queryPagination: model)
+                tableExportSnapshot: model.queryExportSnapshot, retainedViewport: model.resultViewport, queryPagination: model,
+                columnScope: model.resultColumnScope, resultColumnPreferences: model.columnPreferences)
                 .id(model.selectedResultID)
+                .onChange(of: model.resultColumnScope, initial: true) { _, scope in
+                    if let scope { model.columnPreferences.displayResult(scope, at: model.resultColumnSlot) }
+                }
         }
         .background(Color(uiColor: .systemGroupedBackground))
         .navigationTitle("SQL 查询").navigationBarTitleDisplayMode(.inline)

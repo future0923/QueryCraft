@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct WorkspaceDatabaseObjectDetailBottomBar: View {
+    var columnVisibility: WorkspaceGridColumnVisibility? = nil
     let availableTabs: [WorkspaceDatabaseObjectDetailTab]
     let objectKind: WorkspaceDatabaseObjectKind
     @Binding var selectedTab: WorkspaceDatabaseObjectDetailTab
@@ -91,6 +92,7 @@ struct WorkspaceDatabaseObjectDetailBottomBar: View {
                             )
                         }
 
+                        if let columnVisibility { WorkspaceGridRestoreMenu(visibility: columnVisibility) }
                         if let page, page.rowCount > 0 {
                             HStack(spacing: 8) {
                                 WorkspaceGridSearchControl(

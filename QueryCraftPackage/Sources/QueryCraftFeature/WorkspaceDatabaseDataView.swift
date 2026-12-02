@@ -45,6 +45,7 @@ struct WorkspaceDatabaseDataView: Equatable, View {
     let pasteRows: WorkspaceGridPasteRowsAction?
     let selectRowsForActions: @MainActor (IndexSet) -> Void
     var kafkaCopyAction: WorkspaceKafkaMessageCopyAction? = nil
+    var columnVisibility: WorkspaceGridColumnVisibility? = nil
     var sqlHeaderScope: String? = nil
     @State private var preferences = ApplicationPreferences.shared
 
@@ -62,7 +63,8 @@ struct WorkspaceDatabaseDataView: Equatable, View {
             && lhs.rowActionKind == rhs.rowActionKind
             && lhs.supportsDatabaseSorting == rhs.supportsDatabaseSorting
             && lhs.kafkaCopyAction?.topic == rhs.kafkaCopyAction?.topic
-            && lhs.sqlHeaderScope == rhs.sqlHeaderScope
+            && lhs.columnVisibility == rhs.columnVisibility
+                && lhs.sqlHeaderScope == rhs.sqlHeaderScope
             && statesRenderEqually(lhs.state, rhs.state)
     }
 
@@ -175,6 +177,7 @@ struct WorkspaceDatabaseDataView: Equatable, View {
         isFetching: Bool
     ) -> some View {
         WorkspaceDatabaseDataTable(
+            columnVisibility: columnVisibility,
             page: page,
             isFetching: isFetching,
             usesAlternatingRows: preferences.usesAlternatingTableRows,

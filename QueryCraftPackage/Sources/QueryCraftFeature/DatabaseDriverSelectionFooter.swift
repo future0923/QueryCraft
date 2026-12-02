@@ -39,7 +39,7 @@ struct DatabaseDriverSelectionFooter: View {
                 Button(continueButtonTitle, action: continueSelection)
                     .buttonStyle(.borderedProminent)
                     .keyboardShortcut(.defaultAction)
-                    .disabled(model.selectedPlugin == nil || model.isInstalling || (model.selectedPlugin?.installedVersion == nil && model.selectedPlugin?.availableVersion == nil))
+                    .disabled(!model.canContinue)
                     .accessibilityIdentifier("continueDatabaseSelectionButton")
             }
         }

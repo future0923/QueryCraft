@@ -351,6 +351,7 @@ targets:
       - ../QueryCraftPackage/Sources/QueryCraftFeature/EditorColorSettings.swift
       - ../QueryCraftPackage/Sources/QueryCraftFeature/CompletionLabelMatcher.swift
       - ../QueryCraftPackage/Sources/QueryCraftFeature/WorkspaceGridSearchWorker.swift
+      - ../QueryCraftPackage/Sources/QueryCraftFeature/WorkspaceGridColumnVisibility.swift
       - ../QueryCraftPackage/Sources/QueryCraftFeature/WorkspaceGridSearchController.swift
       - ../QueryCraftPackage/Sources/QueryCraftFeature/WorkspaceGridSearchOperator.swift
       - ../QueryCraftPackage/Sources/QueryCraftFeature/WorkspaceGridSearchMatch.swift

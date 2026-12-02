@@ -121,7 +121,9 @@ struct WorkspaceQueryDocumentView: View {
                             applyChanges: applyResultChanges,
                             dismiss: document.dismissResults,
                             updateInspectorContext:
-                                updateResultInspectorContext
+                                updateResultInspectorContext,
+                            resultSchema: document.schemaName,
+                            documentColumnPreferences: document.columnPreferences
                         )
                     }
                 }

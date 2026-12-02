@@ -4,11 +4,14 @@ struct WorkspaceGridSearchBar: View {
     @Bindable var controller: WorkspaceGridSearchController
 
     var body: some View {
+        let indexes = controller.searchableColumnIndexes
         HStack(spacing: 8) {
             WorkspaceGridSearchColumnPicker(
-                selectedDataColumnIndex:
-                    $controller.selectedDataColumnIndex,
-                columns: controller.columns
+                selectedDataColumnIndex: Binding(
+                    get: { controller.selectedDataColumnIndex.flatMap(indexes.firstIndex(of:)) },
+                    set: { controller.selectedDataColumnIndex = $0.flatMap { indexes.indices.contains($0) ? indexes[$0] : nil } }
+                ),
+                columns: indexes.map { controller.columns[$0] }
             )
 
             Menu(controller.searchOperator.title) {

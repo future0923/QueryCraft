@@ -19,6 +19,10 @@ struct WorkspaceQueryResultView: View {
     let dismiss: () -> Void
     let updateInspectorContext:
         @MainActor (WorkspaceQueryResultInspectorContext) -> Void
+    var resultSchema: String? = nil
+    var documentColumnPreferences: WorkspaceGridColumnPreferences? = nil
+    @State private var localColumnPreferences = WorkspaceGridColumnPreferences()
+    private var columnPreferences: WorkspaceGridColumnPreferences { documentColumnPreferences ?? localColumnPreferences }
     @State private var preferences = ApplicationPreferences.shared
     @State private var exportController = WorkspaceDataExportController()
     @State private var searchController = WorkspaceGridSearchController()
@@ -127,6 +131,9 @@ struct WorkspaceQueryResultView: View {
                 insertSheet = nil
             }
         }
+        .onChange(of: displayedTablePage.map { columnScope(for: $0) }, initial: true) { _, scope in
+            if let scope { columnPreferences.displayResult(scope, at: selectedStatementResultIndex) }
+        }
         .onChange(of: databaseType, initial: true) {
             exportController.databaseType = databaseType
         }
@@ -217,9 +224,21 @@ struct WorkspaceQueryResultView: View {
         .accessibilityIdentifier("queryResultPane")
     }
 
+    private func columnScope(for page: WorkspaceQueryResultPage) -> WorkspaceGridColumnScope {
+        let identity = [currentDatabase ?? "", resultSchema ?? "", String(selectedStatementResultIndex),
+                        displayedResult?.statement.sql ?? page.store.id.uuidString]
+        return .result(identity, page.columns)
+    }
+
+    private func columnVisibility(for page: WorkspaceQueryResultPage) -> WorkspaceGridColumnVisibility {
+        WorkspaceGridColumnVisibility(scope: columnScope(for: page), names: page.columns.map(\.name),
+                                             preferences: columnPreferences)
+    }
+
     private var resultFooter: some View {
         HStack(spacing: 12) {
             HStack(spacing: 8) {
+                if let page = displayedTablePage { WorkspaceGridRestoreMenu(visibility: columnVisibility(for: page)) }
                 if displayedSection == .statement,
                    displayedResult?.hasRowResult == true,
                    displayedState.page?.rowCount ?? 0 > 0 {
@@ -493,6 +512,7 @@ struct WorkspaceQueryResultView: View {
         for page: WorkspaceQueryResultPage
     ) -> some View {
         WorkspaceQueryResultTable(
+            columnVisibility: columnVisibility(for: page),
             page: page,
             nullDisplayText: preferences.tableNullDisplayStyle.displayText,
             emptyStringDisplayText:

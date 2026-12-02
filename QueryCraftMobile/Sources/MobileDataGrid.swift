@@ -43,6 +43,7 @@ struct MobileGridData: Sendable {
 
 /// Two dimensional reuse: only cells inside the visible rectangle are materialized.
 struct MobileDataGrid: UIViewRepresentable {
+    var columnVisibility: WorkspaceGridColumnVisibility? = nil
     var preferences: MobilePreferences = .shared
     let data: MobileGridData
     let revision: String
@@ -95,13 +96,14 @@ struct MobileDataGrid: UIViewRepresentable {
         let style = preferences.gridStyle
         let styleChanged = coordinator.style != style
         coordinator.style = style
+        let visibilityChanged = coordinator.parent.columnVisibility != columnVisibility
         coordinator.parent = self
         defer { coordinator.attachSearch(to: view) }
         let timestampChanged = tracksViewport && viewport?.activeOwner == viewportOwner
             ? coordinator.timestampDisplay.configure(scope: timestampScope ?? widthKey, columns: data.metadata) : false
         let restoring = coordinator.revision.isEmpty || coordinator.restorationID != restorationID
         let changesPage = coordinator.pageContext != pageContext
-        guard coordinator.revision != revision || restoring || timestampChanged || changesPage || styleChanged else { return }
+        guard coordinator.revision != revision || restoring || timestampChanged || changesPage || styleChanged || visibilityChanged else { return }
         coordinator.isApplying = true
         defer { coordinator.isApplying = false; coordinator.saveViewport(view) }
         let sameShape = coordinator.columns == data.columns && coordinator.metadata == data.metadata
@@ -125,11 +127,12 @@ struct MobileDataGrid: UIViewRepresentable {
            restored.widths.allSatisfy({ $0.isFinite && $0 >= 60 && $0 <= 960 }) {
             coordinator.widths = restored.widths
         }
+        (view.collectionViewLayout as? MobileGridLayout)?.hiddenColumns = columnVisibility?.hidden ?? []
         (view.collectionViewLayout as? MobileGridLayout)?.widths = coordinator.widths
         (view.collectionViewLayout as? MobileGridLayout)?.rowCount = data.rows.count
         view.reloadData()
         view.layoutIfNeeded()
-        if let selected, selected.section > 0, selected.section <= data.rows.count, data.columns.indices.contains(selected.item) {
+        if let selected, selected.section > 0, selected.section <= data.rows.count, data.columns.indices.contains(selected.item), columnVisibility?.hidden.contains(selected.item) != true {
             view.selectItem(at: selected, animated: false, scrollPosition: [])
         } else {
             for path in view.indexPathsForSelectedItems ?? [] { view.deselectItem(at: path, animated: false) }
@@ -165,7 +168,8 @@ struct MobileDataGrid: UIViewRepresentable {
         func reveal(_ match: WorkspaceGridSearchMatch, in view: UICollectionView) {
             guard parent.tracksViewport, parent.viewport?.activeOwner == parent.viewportOwner,
                   parent.data.rows.indices.contains(match.rowIndex),
-                  parent.data.columns.indices.contains(match.dataColumnIndex) else { return }
+                  parent.data.columns.indices.contains(match.dataColumnIndex),
+                  parent.columnVisibility?.hidden.contains(match.dataColumnIndex) != true else { return }
             axisLock.end()
             view.setContentOffset(view.contentOffset, animated: false)
             let path = IndexPath(item: match.dataColumnIndex, section: match.rowIndex + 1)
@@ -238,6 +242,13 @@ struct MobileDataGrid: UIViewRepresentable {
                 guard let self, self.parent.pendingChangeCount > 0 else { return false }
                 self.parent.onShowPendingChanges?(); return true
             }] : nil)
+            if header, let visibility = parent.columnVisibility, visibility.names.indices.contains(column),
+               visibility.hidden.count + 1 < visibility.names.count {
+                cell.accessibilityCustomActions?.append(UIAccessibilityCustomAction(name: "隐藏此列") { _ in
+                    visibility.hide(column)
+                    return true
+                })
+            }
             return cell
         }
         func collectionView(_ view: UICollectionView, contextMenuConfigurationForItemAt path: IndexPath,
@@ -257,12 +268,33 @@ struct MobileDataGrid: UIViewRepresentable {
             let context = parent.widthKey, metadata = parent.data.metadata, scope = parent.timestampScope
             return UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { [weak self, weak view] _ in
                 guard let self, let view, self.parent.widthKey == context, self.parent.data.metadata == metadata, self.parent.timestampScope == scope else { return nil }
-                return UIMenu(title: "显示格式 · \(metadata[path.item].name)", children: WorkspaceTimestampDisplayMode.allCases.map { mode in
+                let formatMenu = UIMenu(title: "显示格式 · \(metadata[path.item].name)", children: WorkspaceTimestampDisplayMode.allCases.map { mode in
                     UIAction(title: mode.title, state: self.timestampDisplay.mode(column: path.item) == mode ? .on : .off) { [weak self, weak view] _ in
                         guard let self, let view, self.parent.widthKey == context, self.parent.data.metadata == metadata, self.parent.timestampScope == scope else { return }
                         self.setTimestampMode(mode, column: path.item, in: view)
                     }
                 })
+                guard let visibility = self.parent.columnVisibility, visibility.names.indices.contains(path.item) else { return formatMenu }
+                let hide = UIAction(title: "隐藏列「\(visibility.label(path.item))」", image: UIImage(systemName: "eye.slash"),
+                                    attributes: visibility.hidden.count + 1 < metadata.count ? [] : .disabled) { [weak self] _ in
+                    guard self?.parent.columnVisibility == visibility else { return }
+                    visibility.hide(path.item)
+                }
+                var items: [UIMenuElement] = [hide]
+                if !visibility.hidden.isEmpty {
+                    var restore = visibility.hidden.map { index in
+                        UIAction(title: visibility.label(index)) { [weak self] _ in
+                            guard self?.parent.columnVisibility == visibility else { return }
+                            visibility.restore(index)
+                        }
+                    }
+                    restore.append(UIAction(title: "全部恢复") { [weak self] _ in
+                        guard self?.parent.columnVisibility == visibility else { return }
+                        visibility.restoreAll()
+                    })
+                    items.append(UIMenu(title: "恢复隐藏列", children: restore))
+                }
+                return UIMenu(children: items + [formatMenu])
             }
         }
         func setTimestampMode(_ mode: WorkspaceTimestampDisplayMode, column: Int, in view: UICollectionView) {
@@ -281,8 +313,11 @@ struct MobileDataGrid: UIViewRepresentable {
             let paths = view.indexPathsForVisibleItems.filter { $0.item == column && $0.section > 0 }
             view.reconfigureItems(at: paths)
         }
+        func collectionView(_ collectionView: UICollectionView, shouldSelectItemAt indexPath: IndexPath) -> Bool {
+            parent.columnVisibility?.hidden.contains(indexPath.item) != true
+        }
         func collectionView(_ view: UICollectionView, didSelectItemAt path: IndexPath) {
-            guard path.section > 0 else { return }
+            guard path.section > 0, parent.columnVisibility?.hidden.contains(path.item) != true else { return }
             saveViewport(view)
             parent.onInspect(path.section - 1, path.item)
         }
@@ -397,17 +432,25 @@ struct MobileDataGrid: UIViewRepresentable {
 @MainActor final class MobileGridLayout: UICollectionViewLayout {
     var widths: [CGFloat] = [] { didSet { rebuildOffsets() } }
     var rowCount = 0
+    var hiddenColumns = IndexSet() { didSet { if hiddenColumns != oldValue { rebuildOffsets() } } }
     private var offsets: [CGFloat] = [0]
     private let rowHeight: CGFloat = 44, headerHeight: CGFloat = 54
-    private func rebuildOffsets() { offsets = [0]; for width in widths { offsets.append((offsets.last ?? 0) + width) } }
+    private func rebuildOffsets() {
+        offsets = [0]
+        for (index, width) in widths.enumerated() {
+            offsets.append((offsets.last ?? 0) + (hiddenColumns.contains(index) ? 0 : width))
+        }
+        invalidateLayout()
+    }
     override var collectionViewContentSize: CGSize { CGSize(width: offsets.last ?? 0, height: headerHeight + CGFloat(rowCount) * rowHeight) }
     override func shouldInvalidateLayout(forBoundsChange newBounds: CGRect) -> Bool { true }
     override func layoutAttributesForItem(at path: IndexPath) -> UICollectionViewLayoutAttributes? {
         guard widths.indices.contains(path.item), path.section <= rowCount else { return nil }
         let value = UICollectionViewLayoutAttributes(forCellWith: path)
         let header = path.section == 0
+        value.isHidden = hiddenColumns.contains(path.item)
         value.frame = CGRect(x: offsets[path.item], y: header ? max(0, collectionView?.contentOffset.y ?? 0) : headerHeight + CGFloat(path.section - 1) * rowHeight,
-                             width: widths[path.item], height: header ? headerHeight : rowHeight)
+                             width: value.isHidden ? 0 : widths[path.item], height: header ? headerHeight : rowHeight)
         value.zIndex = header ? 10 : 0
         return value
     }
@@ -417,7 +460,10 @@ struct MobileDataGrid: UIViewRepresentable {
         var low = 0, high = widths.count
         while low < high { let mid = (low + high) / 2; if offsets[mid + 1] < rect.minX { low = mid + 1 } else { high = mid } }
         var columns: [Int] = [], column = low
-        while column < widths.count, offsets[column] <= rect.maxX { columns.append(column); column += 1 }
+        while column < widths.count, offsets[column] <= rect.maxX {
+            if !hiddenColumns.contains(column) { columns.append(column) }
+            column += 1
+        }
         let first = max(1, Int(floor((rect.minY - headerHeight) / rowHeight)) + 1)
         let last = min(rowCount, Int(ceil((rect.maxY - headerHeight) / rowHeight)) + 1)
         var result = columns.compactMap { layoutAttributesForItem(at: IndexPath(item: $0, section: 0)) }

@@ -4,6 +4,7 @@ import QueryCraftMobileCore
 
 struct MobileElasticsearchConsoleView: View {
     @Bindable var console: MobileElasticsearchConsole
+    @State private var columnPreferences = WorkspaceGridColumnPreferences()
     @State private var showPreview = false
     @State private var history = false
     var body: some View {
@@ -54,7 +55,8 @@ struct MobileElasticsearchConsoleView: View {
                     }.padding(.horizontal, 12)
                 }
                 if !console.showsJSON, !result.details.prefersJSON, case .grid(let page) = result.output {
-                    MobileResultsView(data: .init(esColumns: page.columns, rows: page.rows), revision: result.id.uuidString, widthKey: console.owner.profile.id.uuidString + "es-console", hasLoaded: true, isLoading: console.isRunning, errorMessage: console.message, status: "HTTP \(result.response.statusCode) · " + result.details.summary(copy: .current), exportName: "es-console", exportDialect: nil)
+                    MobileResultsView(data: .init(esColumns: page.columns, rows: page.rows), revision: result.id.uuidString, widthKey: console.owner.profile.id.uuidString + "es-console", hasLoaded: true, isLoading: console.isRunning, errorMessage: console.message, status: "HTTP \(result.response.statusCode) · " + result.details.summary(copy: .current), exportName: "es-console", exportDialect: nil,
+                                      columnScope: .result([result.id.uuidString], page.columns), resultColumnPreferences: columnPreferences)
                 } else {
                     ScrollView { MobileElasticsearchText(text: result.details.fullResponse).padding(12) }.frame(maxWidth: .infinity, maxHeight: .infinity)
                     status

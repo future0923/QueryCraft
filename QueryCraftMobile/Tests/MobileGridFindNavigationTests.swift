@@ -5,6 +5,35 @@ import QueryCraftMobileTransport
 @testable import QueryCraftMobileProof
 
 @MainActor final class MobileGridFindNavigationTests: XCTestCase {
+    func testHiddenColumnLayoutKeepsSourceCoordinatesAndRestoresWidth() throws {
+        let data = MobileGridData(columns: ["id", "id", "name"], rows: [["1", "2", "Jane"]])
+        let preferences = WorkspaceGridColumnPreferences()
+        let visibility = WorkspaceGridColumnVisibility(scope: .result(["select"], data.metadata),
+                                                      names: data.columns, preferences: preferences)
+        var inspected: Int?
+        var grid = MobileDataGrid(columnVisibility: visibility, data: data, revision: "page",
+                                  widthKey: UUID().uuidString) { _, column in inspected = column }
+        let coordinator = grid.makeCoordinator()
+        let view = MobileDataGrid.makeCollectionView(coordinator: coordinator)
+        view.frame = CGRect(x: 0, y: 0, width: 390, height: 400)
+        grid.apply(to: view, coordinator: coordinator)
+        let layout = try XCTUnwrap(view.collectionViewLayout as? MobileGridLayout)
+        let originalWidth = layout.collectionViewContentSize.width
+        visibility.hide(1)
+        grid.columnVisibility = visibility.current
+        grid.apply(to: view, coordinator: coordinator)
+        XCTAssertEqual(layout.collectionViewContentSize.width, originalWidth - coordinator.widths[1])
+        XCTAssertFalse(layout.layoutAttributesForElements(in: view.bounds)!.contains { $0.indexPath.item == 1 })
+        let name = IndexPath(item: 2, section: 1)
+        XCTAssertEqual(layout.layoutAttributesForItem(at: name)?.frame.minX, coordinator.widths[0])
+        coordinator.collectionView(view, didSelectItemAt: name)
+        XCTAssertEqual(inspected, 2)
+        visibility.current.restoreAll()
+        grid.columnVisibility = visibility.current
+        grid.apply(to: view, coordinator: coordinator)
+        XCTAssertEqual(layout.collectionViewContentSize.width, originalWidth)
+    }
+
     func testQueryFindCollapsesEditorAndRestoresDraftWithoutReplacingGridState() async throws {
         let model = MobileQueryModel(executor: FindResultExecutor())
         model.sql = "SELECT id, name FROM sample;\n-- keep this draft"
@@ -25,6 +54,16 @@ import QueryCraftMobileTransport
         let coordinator = try XCTUnwrap(grid.dataSource as? MobileDataGrid.Coordinator)
         XCTAssertGreaterThan(grid.bounds.height, 54, "The result grid must retain space below the SQL editor")
         let search = try XCTUnwrap(coordinator.parent.searchController)
+        let headerPath = IndexPath(item: 0, section: 0)
+        let header = try XCTUnwrap(grid.cellForItem(at: headerPath))
+        let hide = try XCTUnwrap(header.accessibilityCustomActions?.first { $0.name == "隐藏此列" })
+        XCTAssertTrue(hide.actionHandler?(hide) == true)
+        let visibilityDeadline = ContinuousClock.now + .seconds(5)
+        while coordinator.parent.columnVisibility?.hidden.contains(0) != true, ContinuousClock.now < visibilityDeadline {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        XCTAssertEqual((grid.collectionViewLayout as? MobileGridLayout)?.hiddenColumns, IndexSet(integer: 0))
+        XCTAssertEqual(search.searchableColumnIndexes, [1])
         let originalTop = grid.convert(grid.bounds, to: host.view).minY
         XCTAssertTrue(search.canSearch)
         search.present(); search.query = "second"

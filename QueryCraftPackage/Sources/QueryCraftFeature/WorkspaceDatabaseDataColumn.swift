@@ -1,5 +1,5 @@
-public struct WorkspaceDatabaseDataColumn: Equatable, Identifiable, Sendable {
-    public struct Origin: Equatable, Sendable {
+public struct WorkspaceDatabaseDataColumn: Hashable, Identifiable, Sendable {
+    public struct Origin: Hashable, Sendable {
         public let databaseName: String?
         public let schemaName: String?
         public let tableName: String

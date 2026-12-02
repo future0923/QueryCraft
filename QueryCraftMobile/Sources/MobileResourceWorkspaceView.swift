@@ -73,7 +73,8 @@ struct MobileResourceWorkspaceView: View {
                     revision: model.revision.uuidString + String(model.structure),
                     widthKey: model.profile.id.uuidString + (model.selected?.id ?? "") + String(model.structure),
                     hasLoaded: model.details != nil, isLoading: model.isLoadingDetails, errorMessage: model.detailError,
-                    status: model.details?.status ?? "只读浏览", exportName: model.selected?.name ?? "data", exportDialect: nil, resourcePagination: model)
+                    status: model.details?.status ?? "只读浏览", exportName: model.selected?.name ?? "data", exportDialect: nil, resourcePagination: model,
+                    columnScope: model.structure || model.profile.driver == .redis ? nil : model.selected.map { .table([model.profile.id.uuidString, model.scope ?? "", $0.id]) })
                 }
 
             }

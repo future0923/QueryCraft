@@ -16,6 +16,7 @@ struct WorkspaceGridSearchRequest: Sendable {
     let dataColumnIndex: Int?
     let searchOperator: WorkspaceGridSearchOperator
     let isCaseSensitive: Bool
+    var hiddenColumns = IndexSet()
 }
 
 struct WorkspaceGridSearchResult: Equatable, Sendable {
@@ -40,11 +41,11 @@ actor WorkspaceGridSearchWorker {
 
         let columnIndexes: [Int]
         if let selectedColumn = request.dataColumnIndex,
-           source.columns.indices.contains(selectedColumn)
+           source.columns.indices.contains(selectedColumn), !request.hiddenColumns.contains(selectedColumn)
         {
             columnIndexes = [selectedColumn]
         } else {
-            columnIndexes = Array(source.columns.indices)
+            columnIndexes = source.columns.indices.filter { !request.hiddenColumns.contains($0) }
         }
 
         var matches: [WorkspaceGridSearchMatch] = []

@@ -25,7 +25,7 @@ struct MobileGridSearchBar: View {
             Menu {
                 Picker("查找列", selection: $controller.selectedDataColumnIndex) {
                     Text("所有列").tag(Int?.none)
-                    ForEach(controller.columns) { column in Text(column.name).tag(Optional(column.id)) }
+                    ForEach(controller.searchableColumnIndexes, id: \.self) { index in Text(controller.columns[index].name).tag(Optional(index)) }
                 }
                 Picker("匹配方式", selection: $controller.searchOperator) {
                     ForEach(WorkspaceGridSearchOperator.allCases) { Text($0.title).tag($0) }

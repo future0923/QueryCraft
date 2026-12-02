@@ -25,7 +25,8 @@ struct MobileTableView: View {
                     exportTableIdentifierParts: model.snapshot.map { [$0.object.schemaName ?? $0.object.database, $0.object.name] },
                     editing: model.currentChanges, editingPage: model.snapshot, readOnlyReason: model.currentChanges?.editingRestriction,
                     dataRevision: model.revision.uuidString,
-                    tableExportSnapshot: model.dataExportSnapshot())
+                    tableExportSnapshot: model.dataExportSnapshot(),
+                    columnScope: model.snapshot.map { .table([profileID.uuidString, $0.object.id]) })
             } else { MobileStructureView(model: model, controller: schema) }
         }
         .background(Color(uiColor: .systemGroupedBackground))

@@ -65,6 +65,7 @@ final class WorkspaceDirectDrawTableView: NSTableView {
     var emptyStringDisplayText = ""
     var copyIncludesColumnNames = false
     weak var dataExportController: WorkspaceDataExportController?
+    let visibleColumns = WorkspaceGridVisibleColumns()
     weak var gridSearchController: WorkspaceGridSearchController?
     var gridSearchPresentationActions: WorkspaceGridSearchCommandActions?
     var cellEditHandler: ((Int, Int) -> Void)?
@@ -742,7 +743,10 @@ final class WorkspaceDirectDrawTableView: NSTableView {
         else {
             return nil
         }
-        let allColumns = dataTableColumnIndexes.compactMap(copyColumn(at:))
+        let allColumns = visibleColumns.completeOrder(in: self).compactMap { column -> WorkspaceGridCopyColumn? in
+            guard let index = workspaceDataSource.workspaceTableView(self, dataColumnIndexFor: column.identifier) else { return nil }
+            return WorkspaceGridCopyColumn(name: column.title, dataIndex: index)
+        }
         guard !allColumns.isEmpty else { return nil }
 
         let selectedRows: WorkspaceGridCopyRows?
@@ -754,7 +758,7 @@ final class WorkspaceDirectDrawTableView: NSTableView {
             selectedColumns = gridColumns.compactMap(copyColumn(at:))
         } else if !selectedRowIndexes.isEmpty {
             selectedRows = .indexes(selectedRowIndexes)
-            selectedColumns = allColumns
+            selectedColumns = dataTableColumnIndexes.compactMap(copyColumn(at:))
         } else {
             selectedRows = nil
             selectedColumns = nil
@@ -1929,6 +1933,26 @@ final class WorkspaceGridHeaderView: NSTableHeaderView {
         copyWithNameItem.target = tableView
         copyWithNameItem.representedObject = identifier
         menu.addItem(copyWithNameItem)
+        if let visibility = tableView.visibleColumns.configuration,
+           let index = tableView.workspaceDataSource?.workspaceTableView(tableView, dataColumnIndexFor: tableView.tableColumns[clickedColumn].identifier),
+           visibility.names.indices.contains(index) {
+            menu.addItem(.separator())
+            let label = visibility.label(index)
+            menu.addItem(WorkspaceMappingMenuItem(
+                title: AppCopy.current.text("隐藏列「\(label)」", "Hide Column “\(label)”"),
+                enabled: visibility.hidden.count + 1 < visibility.names.count
+            ) { visibility.hide(index) })
+            if !visibility.hidden.isEmpty {
+                let restore = menu.addItem(withTitle: AppCopy.current.text("恢复隐藏列", "Show Hidden Columns"), action: nil, keyEquivalent: "")
+                let submenu = NSMenu()
+                for hidden in visibility.hidden {
+                    submenu.addItem(WorkspaceMappingMenuItem(title: visibility.label(hidden)) { visibility.restore(hidden) })
+                }
+                submenu.addItem(.separator())
+                submenu.addItem(WorkspaceMappingMenuItem(title: AppCopy.current.text("全部恢复", "Show All Columns")) { visibility.restoreAll() })
+                menu.setSubmenu(submenu, for: restore)
+            }
+        }
         if let formatItem = tableView.timestampDisplayMenu(for: NSUserInterfaceItemIdentifier(identifier)) {
             menu.addItem(.separator())
             menu.addItem(formatItem)

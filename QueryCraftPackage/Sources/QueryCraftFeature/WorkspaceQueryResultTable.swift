@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 
 struct WorkspaceQueryResultTable: NSViewRepresentable {
+    var columnVisibility: WorkspaceGridColumnVisibility? = nil
     let page: WorkspaceQueryResultPage
     let nullDisplayText: String
     let emptyStringDisplayText: String
@@ -28,6 +29,7 @@ struct WorkspaceQueryResultTable: NSViewRepresentable {
     let updateInspectorContext: @MainActor (WorkspaceQueryResultInspectorContext) -> Void
 
     init(
+        columnVisibility: WorkspaceGridColumnVisibility? = nil,
         page: WorkspaceQueryResultPage,
         nullDisplayText: String,
         emptyStringDisplayText: String,
@@ -57,6 +59,7 @@ struct WorkspaceQueryResultTable: NSViewRepresentable {
             WorkspaceQueryResultInspectorContext
         ) -> Void
     ) {
+        self.columnVisibility = columnVisibility
         self.page = page
         self.nullDisplayText = nullDisplayText
         self.emptyStringDisplayText = emptyStringDisplayText
@@ -99,7 +102,9 @@ struct WorkspaceQueryResultTable: NSViewRepresentable {
     }
 
     func makeNSView(context: Context) -> NSScrollView {
-        context.coordinator.makeScrollView()
+        let scrollView = context.coordinator.makeScrollView()
+        context.coordinator.applyColumnVisibility(columnVisibility)
+        return scrollView
     }
 
     func updateNSView(
@@ -123,5 +128,6 @@ struct WorkspaceQueryResultTable: NSViewRepresentable {
             deleteRows: deleteRows,
             updateInspectorContext: updateInspectorContext
         )
+        context.coordinator.applyColumnVisibility(columnVisibility)
     }
 }

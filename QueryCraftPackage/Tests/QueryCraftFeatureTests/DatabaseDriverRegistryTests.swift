@@ -890,10 +890,11 @@ struct DatabaseDriverRegistryTests {
                 drivers: [RecordingDatabaseDriver(databaseType: .mysql)]
             )
         )
-        let model = NewConnectionFlowModel(driverManager: manager)
+        let model = NewConnectionFlowModel(driverManager: manager, allowsSSH: false)
 
         await model.loadCatalog()
         model.selectedDatabaseType = .mysql
+        #expect(model.canContinue)
         await model.continueWithSelection()
 
         #expect(model.step == .configure(.mysql))
@@ -929,9 +930,17 @@ struct DatabaseDriverRegistryTests {
                 compatibilityValidator: DatabaseDriverCompatibilityValidator(
                     appVersion: "1.0.0"
                 )
-            )
+            ),
+            allowsSSH: false
         )
+        #expect(!model.canContinue)
         await model.loadCatalog()
+        for product in DatabaseProduct.allCases {
+            model.selectedDatabaseProduct = product
+            #expect(model.selectedItem?.installationState == .notInstalled)
+            #expect(model.selectedItem?.availableVersion == nil)
+            #expect(model.canContinue)
+        }
         model.selectedDatabaseType = .postgresql
 
         let task = Task { @MainActor in

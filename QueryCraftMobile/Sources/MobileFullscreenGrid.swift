@@ -6,6 +6,7 @@ struct MobileFullscreenGridSelection: Identifiable {
     let revision: String
     let widthKey: String
     let viewport: MobileGridViewport
+    var columnVisibility: WorkspaceGridColumnVisibility? = nil
     var timestampScope: String? = nil
     var pageContext: MobileGridPageContext? = nil
     var source: MobileResultSource? = nil
@@ -31,7 +32,7 @@ struct MobileFullscreenGrid: View {
         let data = selection.source?.data ?? selection.data
         let changes = selection.source?.snapshot.editing
         ZStack(alignment: .topTrailing) {
-            MobileDataGrid(data: data, revision: selection.source?.revision ?? selection.revision, widthKey: selection.widthKey,
+            MobileDataGrid(columnVisibility: selection.columnVisibility?.current, data: data, revision: selection.source?.revision ?? selection.revision, widthKey: selection.widthKey,
                            viewport: selection.viewport, restorationID: restorationID,
                            tracksViewport: cellPresentation == nil && pendingChanges == nil && selection.elasticsearch?.fullscreenAction == nil, viewportOwner: selection.id,
                            cellAccessibilityHint: "轻点查看或编辑；长按查看待提交改动", timestampScope: selection.timestampScope,

@@ -346,6 +346,16 @@ final class WorkspaceQueryResultTableCoordinator: NSObject {
         tableView.headerView?.needsLayout = true
     }
 
+    func applyColumnVisibility(_ visibility: WorkspaceGridColumnVisibility?) {
+        guard let table = tableView as? WorkspaceDirectDrawTableView else { return }
+        if table.visibleColumns.apply(visibility, in: table, willChange: {
+            self.inlineEditor.finish(commit: true, restoresTableFocus: false)
+        }) {
+            WorkspaceSQLGridHeader.configure(in: table, columns: page.columns, configuration: sqlHeaderConfiguration)
+        }
+        searchController.setHiddenColumns(visibility?.hidden ?? [])
+    }
+
     func resetColumnWidths() {
         guard let tableView else { return }
         applyAutomaticColumnWidths(in: tableView)

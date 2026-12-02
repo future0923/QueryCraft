@@ -59,7 +59,8 @@ struct MobileElasticsearchWorkspaceView: View {
                         revision: model.revision.uuidString + String(model.showsMapping), widthKey: model.profile.id.uuidString + (model.selected?.id ?? "") + String(model.showsMapping),
                         hasLoaded: model.showsMapping ? model.mapping != nil : model.page != nil, isLoading: model.isLoadingPage, errorMessage: model.pageError,
                         status: model.status, exportName: model.selected?.name ?? "es", exportScopeDescription: "当前已加载文档页", exportDialect: nil,
-                        onOpenElasticsearchDocument: model.showsMapping ? nil : { model.begin(.document, row: $0) }, elasticsearchPagination: model.showsMapping ? nil : model, tableExportSnapshot: model.showsMapping ? nil : model.exportSnapshot, retainedViewport: model.viewport)
+                        onOpenElasticsearchDocument: model.showsMapping ? nil : { model.begin(.document, row: $0) }, elasticsearchPagination: model.showsMapping ? nil : model, tableExportSnapshot: model.showsMapping ? nil : model.exportSnapshot, retainedViewport: model.viewport,
+                        columnScope: model.showsMapping ? nil : model.selected.map { .table([model.profile.id.uuidString, $0.id]) })
                         .overlay { if model.selected == nil { ContentUnavailableView("选择对象", systemImage: "externaldrive") } }
                 }
             }

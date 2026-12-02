@@ -53,6 +53,18 @@ struct MobileResultsView: View {
     var retainedViewport: MobileGridViewport? = nil
     var queryPagination: MobileQueryModel? = nil
     @State private var localViewport = MobileGridViewport()
+    var columnScope: WorkspaceGridColumnScope? = nil
+    var resultColumnPreferences: WorkspaceGridColumnPreferences? = nil
+    @State private var localColumnPreferences = WorkspaceGridColumnPreferences()
+    private var columnVisibility: WorkspaceGridColumnVisibility? {
+        guard let columnScope else { return nil }
+        let preferences: WorkspaceGridColumnPreferences
+        switch columnScope {
+        case .table: preferences = .tables
+        case .result: preferences = resultColumnPreferences ?? localColumnPreferences
+        }
+        return WorkspaceGridColumnVisibility(scope: columnScope, names: data.columns, preferences: preferences)
+    }
     private var viewport: MobileGridViewport { retainedViewport ?? localViewport }
     @State private var restorationID = UUID()
     @State private var insertDraft: MobileInsertDraft?
@@ -80,7 +92,7 @@ struct MobileResultsView: View {
                         recordSelection = .init(row: row, source: currentSource())
                     }.id(widthKey).id(pageContext)
                 } else {
-                    MobileDataGrid(data: visible, revision: revision, widthKey: widthKey,
+                    MobileDataGrid(columnVisibility: columnVisibility, data: visible, revision: revision, widthKey: widthKey,
                                    viewport: viewport, restorationID: restorationID, tracksViewport: fullscreen == nil,
                                    cellAccessibilityHint: editing == nil ? "轻点查看单元格" : "轻点查看或编辑单元格",
                                    searchController: find, revealsMatchOnResize: searchFocused,
@@ -154,6 +166,7 @@ struct MobileResultsView: View {
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 Menu {
+                    if let columnVisibility, !usesRecords { WorkspaceGridRestoreMenu(visibility: columnVisibility) }
                     Button("全屏表格", systemImage: "arrow.up.left.and.arrow.down.right") {
                         presentFullscreen(visible)
                     }.disabled(!hasLoaded || isLoading)
@@ -211,6 +224,7 @@ struct MobileResultsView: View {
             }
         }
         .accessibilityIdentifier("queryResults")
+        .onChange(of: columnVisibility?.hidden, initial: true) { _, hidden in find.setHiddenColumns(hidden ?? []) }
         .onChange(of: revision, initial: true) { _, _ in
             if let row = selectedEditRow, !data.rows.indices.contains(row) { selectedEditRow = nil }
             editMessage = nil; updateFindSource(); synchronizeSource()
@@ -286,6 +300,7 @@ struct MobileResultsView: View {
     private func updateFindSource() {
         guard findRevision != revision else { return }
         findRevision = revision
+        find.setHiddenColumns(columnVisibility?.hidden ?? [])
         find.update(source: MobileGridSearchSource(revision: UUID(), data: data))
         #if DEBUG
         if hasLoaded, !data.rows.isEmpty, let query = ProcessInfo.processInfo.environment["QUERYCRAFT_PROOF_GRID_FIND"], !query.isEmpty {
@@ -299,7 +314,7 @@ struct MobileResultsView: View {
         searchFocused = false
         onEndEditing?()
         let selection = MobileFullscreenGridSelection(data: visible, revision: revision, widthKey: widthKey, viewport: viewport,
-                                                     timestampScope: timestampScope, pageContext: pageContext, source: currentSource(), elasticsearch: elasticsearchPagination)
+                                                     columnVisibility: columnVisibility, timestampScope: timestampScope, pageContext: pageContext, source: currentSource(), elasticsearch: elasticsearchPagination)
         viewport.activeOwner = selection.id
         fullscreen = selection
     }

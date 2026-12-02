@@ -4,6 +4,7 @@ struct WorkspaceElasticsearchConsoleResultView: View {
     let result: WorkspaceElasticsearchConsoleResult
     var canLocateError = false
     var locateError: () -> Void = {}
+    @State private var columnPreferences = WorkspaceGridColumnPreferences()
     @State private var exportController = WorkspaceDataExportController(databaseType: .elasticsearch)
     @State private var searchController = WorkspaceGridSearchController()
     @State private var rowInsertEditor = WorkspaceDatabaseDataRowInsertEditorState()
@@ -15,6 +16,11 @@ struct WorkspaceElasticsearchConsoleResultView: View {
     @State private var showsDetails = false
 
     private enum Presentation { case table, json }
+    private func columnVisibility(for page: WorkspaceDatabaseDataPage) -> WorkspaceGridColumnVisibility {
+        WorkspaceGridColumnVisibility(scope: .result([result.id.uuidString], page.columns),
+                                      names: page.columns.map(\.name), preferences: columnPreferences)
+    }
+
     private var hasTable: Bool {
         if case .grid = result.output { return true }
         return false
@@ -73,6 +79,7 @@ struct WorkspaceElasticsearchConsoleResultView: View {
             ZStack {
                 if case .grid(let page) = result.output {
                     WorkspaceDatabaseDataTable(
+                        columnVisibility: columnVisibility(for: page),
                         page: page,
                         isFetching: false,
                         usesAlternatingRows: preferences.usesAlternatingTableRows,
@@ -159,6 +166,9 @@ struct WorkspaceElasticsearchConsoleResultView: View {
                                 : AppCopy.current.text(
                                     "请求已修改，请重新执行后定位。",
                                     "The request has changed. Run it again before locating the error."))
+                }
+                if presentation == .table, case .grid(let page) = result.output {
+                    WorkspaceGridRestoreMenu(visibility: columnVisibility(for: page))
                 }
                 if let statusCode = result.statusCode {
                     Text("HTTP \(statusCode)")

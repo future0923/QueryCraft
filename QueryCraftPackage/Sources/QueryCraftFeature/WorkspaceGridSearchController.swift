@@ -34,6 +34,17 @@ final class WorkspaceGridSearchController {
     }
 
     private(set) var columns: [WorkspaceDatabaseDataColumn] = []
+    private(set) var hiddenColumns = IndexSet()
+    var searchableColumnIndexes: [Int] { columns.indices.filter { !hiddenColumns.contains($0) } }
+
+    func setHiddenColumns(_ hidden: IndexSet) {
+        guard hiddenColumns != hidden else { return }
+        hiddenColumns = hidden
+        if let selectedDataColumnIndex, hidden.contains(selectedDataColumnIndex) { self.selectedDataColumnIndex = nil }
+        cancelSearchAndResetResults()
+        scheduleSearch(debounce: false)
+    }
+
     private(set) var sourceRowCount = 0
     private(set) var matches: [WorkspaceGridSearchMatch] = []
     private(set) var currentMatchIndex: Int?
@@ -84,6 +95,7 @@ final class WorkspaceGridSearchController {
 
     func clearSource() {
         source = nil
+        hiddenColumns = []
         columns = []
         sourceRowCount = 0
         cancelSearchAndResetResults()
@@ -142,7 +154,8 @@ final class WorkspaceGridSearchController {
             query: query,
             dataColumnIndex: selectedDataColumnIndex,
             searchOperator: searchOperator,
-            isCaseSensitive: isCaseSensitive
+            isCaseSensitive: isCaseSensitive,
+            hiddenColumns: hiddenColumns
         )
         isSearching = true
         searchTask = Task { @MainActor [weak self] in

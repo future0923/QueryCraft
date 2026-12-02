@@ -144,6 +144,15 @@ final class MobileQueryModel {
     @ObservationIgnored private var activeBatch: [MobileQueryResultState] = []
     @ObservationIgnored private var activeStatementIndex: Int?
     var selectedResultID: UUID { displayed.id }
+    let columnPreferences = WorkspaceGridColumnPreferences()
+    var resultColumnSlot: Int { displayed.statement?.index ?? 0 }
+    var resultColumnScope: WorkspaceGridColumnScope? {
+        guard let sql = lastExecutedSQL, let preview else { return nil }
+        let identity = [lastExecutedConfiguration?.host ?? "", String(lastExecutedConfiguration?.port ?? 0),
+                        lastExecutedConfiguration?.username ?? "", lastExecutedDatabase ?? "",
+                        lastExecutedConfiguration?.schemaName ?? "", String(resultColumnSlot), sql]
+        return .result(identity, preview.workspaceColumns)
+    }
     var resultViewport: MobileGridViewport { displayed.viewport }
     var hasSubmittingChanges: Bool { allResults.contains { $0.editing?.isSubmitting == true } }
     private var allResults: [MobileQueryResultState] { statementResults.contains(where: { $0 === displayed }) ? statementResults : statementResults + [displayed] }

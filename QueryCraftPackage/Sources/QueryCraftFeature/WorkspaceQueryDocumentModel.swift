@@ -4,6 +4,8 @@ import Observation
 @MainActor
 @Observable
 final class WorkspaceQueryDocumentModel: Identifiable {
+    let columnPreferences = WorkspaceGridColumnPreferences()
+
     struct SafetyLockConfirmation {
         let plan: SQLExecutionBatchPlan
         let configuration: DatabaseConnectionConfiguration

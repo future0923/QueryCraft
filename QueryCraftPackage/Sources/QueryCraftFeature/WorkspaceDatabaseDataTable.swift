@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 
 struct WorkspaceDatabaseDataTable: NSViewRepresentable {
+    var columnVisibility: WorkspaceGridColumnVisibility? = nil
     let page: WorkspaceDatabaseDataPage
     let isFetching: Bool
     let usesAlternatingRows: Bool
@@ -90,7 +91,9 @@ struct WorkspaceDatabaseDataTable: NSViewRepresentable {
     ) -> NSScrollView {
         context.coordinator.mappingActions = mappingActions
         context.coordinator.kafkaCopyAction = kafkaCopyAction
-        return context.coordinator.makeScrollView()
+        let scrollView = context.coordinator.makeScrollView()
+        context.coordinator.applyColumnVisibility(columnVisibility)
+        return scrollView
     }
 
     func updateNSView(
@@ -132,5 +135,6 @@ struct WorkspaceDatabaseDataTable: NSViewRepresentable {
             pasteRows: pasteRows,
             selectRowsForActions: selectRowsForActions
         )
+        context.coordinator.applyColumnVisibility(columnVisibility)
     }
 }

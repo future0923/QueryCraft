@@ -123,6 +123,14 @@ struct WorkspaceDatabaseObjectDetailView: View {
         _dataFilterSelectionID = State(initialValue: selection.id)
     }
 
+    private var columnVisibility: WorkspaceGridColumnVisibility? {
+        guard let page = displayedDataState.page else { return nil }
+        let parts = [model.profileID.uuidString, selection.databaseName, model.selectedSchema ?? "",
+                     selection.kind.rawValue, selection.objectName,
+                     model.databaseType == .kafka && kafkaJSONTableEnabled ? "json" : "data"]
+        return WorkspaceGridColumnVisibility(scope: .table(parts), names: page.columns.map(\.name), preferences: .tables)
+    }
+
     private var detailContent: some View {
         VStack(spacing: 0) {
             if model.databaseType == .kafka && selectedTab == .data {
@@ -219,6 +227,7 @@ struct WorkspaceDatabaseObjectDetailView: View {
                         WorkspaceKafkaProducerWindowController.show(topic: reference.topic, workspace: model, copying: reference)
                     }
                 ) : nil,
+                columnVisibility: columnVisibility,
                 sqlHeaderScope: selection.id,
                 canEditSchema: model.schemaEditingDescriptor.canEdit
                     && selection.kind == .table
@@ -245,6 +254,7 @@ struct WorkspaceDatabaseObjectDetailView: View {
             )
 
             WorkspaceDatabaseObjectDetailBottomBar(
+                columnVisibility: columnVisibility,
                 availableTabs: availableTabs,
                 objectKind: selection.kind,
                 selectedTab: Binding(get: { selectedTab }, set: { tab in

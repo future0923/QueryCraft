@@ -74,6 +74,15 @@ final class NewConnectionFlowModel {
     }
     var isInstalling: Bool { selectedPlugin?.installationState.isBusy == true }
 
+    var canContinue: Bool {
+        guard let plugin = selectedPlugin, !plugin.installationState.isBusy else { return false }
+        if plugin.installationState.hasInstalledDriver { return true }
+        guard ApplicationDistribution.current.supportsDownloadedCode else { return false }
+        if selectsSSH { return sshPlugin.installed != nil || sshPlugin.release != nil }
+        // Database installs resolve the selected driver's compatible release on demand.
+        return selectedItem?.driverItem.entry.isDownloadable == true
+    }
+
     func loadCatalog() async {
         let items = await driverManager.catalogItems()
         guard !Task.isCancelled else { return }
