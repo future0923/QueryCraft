@@ -1,4 +1,11 @@
-# Mac App Store 审核材料
+# App Store 审核材料
+
+## 2026-12-03 审核记录
+
+- macOS 0.1.18（28）提交后，Apple 将版本标记为「二进制文件无效」。邮件列出两条 `ITMS-91061`，分别涉及 Kafka 驱动内的 `libcrypto.3.dylib` 和 `librdkafka.1.dylib`。同批提交的四个购买项目和订阅群组在审核详情中显示「可供审核」。
+- macOS 0.1.18（31）修复了上述 SDK 清单，已在原提交中替换构建 28。Apple 回执显示 App、四个购买项目和订阅群组全部等待审核。审核通过后手动发布。[macOS 提交记录](https://appstoreconnect.apple.com/apps/6832782588/distribution/reviewsubmissions/details/11f2bc29-18df-416a-bca0-749febce1f98)
+- iPhone 和 iPad 共用的 0.1.18（32）已于北京时间 09:28 提交审核，审核后手动发布。[iOS 提交记录](https://appstoreconnect.apple.com/apps/6832782588/distribution/reviewsubmissions/details/846e8165-d8c2-4c23-86a5-1d464648af76) · [商店文案和审核说明](ios-zh-Hans.json)
+- 移动版商店截图来自独立模拟器和本地 PostgreSQL 演示库，含 SQL 查询、iPhone 查找和 iPad 订单分栏。后台已上传[中屏 iPhone](screenshots/ios)、[大屏 iPhone](screenshots/ios-large) 和 [13 英寸 iPad](screenshots/ipad) 三种规格，每种两张。
 
 ## 2026-12-02 Mac 候选版
 

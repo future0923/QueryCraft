@@ -44,6 +44,17 @@ are not ABI substitutes. The final app gate follows actual load commands separat
 for each architecture, checking that every selected dependency is present with the
 correct slice. Successful assembly alone is not App Store acceptance.
 
+The Store embed step packages Kafka's OpenSSL 3/4 and librdkafka libraries as
+versioned macOS frameworks. Each framework carries its SDK privacy manifest
+under `Versions/A/Resources`. librdkafka 2.15.0 (Intel) and 2.16.0 (ARM)
+contain nanopb. Its manifest describes the embedded protobuf codec. The source
+driver releases retain their original binaries and install names. When changing
+these dependencies, review the SDK practices and the manifests against upstream.
+[OpenSSL 3.6.3](https://github.com/openssl/openssl/blob/openssl-3.6.3/os-dep/Apple/PrivacyInfo.xcprivacy),
+[OpenSSL 4.1.0](https://github.com/openssl/openssl/blob/openssl-4.1.0/os-dep/Apple/PrivacyInfo.xcprivacy),
+[nanopb](https://github.com/nanopb/nanopb/blob/0.4.9.1/spm_resources/PrivacyInfo.xcprivacy),
+[Apple framework layout](https://developer.apple.com/documentation/bundleresources/adding-a-privacy-manifest-to-your-app-or-third-party-sdk).
+
 Run `QC_STORE_COMPONENTS_DIR=<absolute-universal-folder> bash scripts/archive-store.sh
 <new-output-directory>` for archive and export. `QC_STORE_DERIVED_DATA` can reuse an
 existing compatible build cache. The script verifies the exported installer and

@@ -1,0 +1,12 @@
+{
+  "promotionalText": "在 iPhone 上查一笔订单，在 iPad 上编写 SQL。连接自己的数据库，浏览表结构、筛选记录并导出结果。",
+  "description": "QueryCraft 是为 iPhone 和 iPad 打造的数据库客户端。连接你有权限访问的服务器，在手机上查看记录，或在 iPad 上用分栏工作区浏览数据和编写查询。\n\n连接与查询\n支持 MySQL、PostgreSQL、Doris、Redis、Elasticsearch 和 Milvus。关系数据库支持浏览表与视图、查看结构、执行 SQL 和导出查询结果。按字段筛选数据，或在当前结果中查找需要的记录。\n\n跨设备同步\n本地数据库功能免费。通过 iCloud 同步，可在自己的设备间同步选定的工作区内容。你可以领取 30 天同步试用，再选择月度、半年或年度自动续期订阅，也可以一次性购买永久方案。订阅可在 Apple 账户中管理或取消，价格以购买时显示为准。\n\n隐私政策：https://querycraft.debug-tools.cc/privacy\n使用条款：https://www.apple.com/legal/internet-services/itunes/dev/stdeula/",
+  "keywords": "数据库,SQL,MySQL,PostgreSQL,Doris,Redis,Elasticsearch,Milvus,查询,筛选,数据导出",
+  "supportUrl": "https://github.com/future0923/QueryCraft/issues",
+  "marketingUrl": "https://querycraft.debug-tools.cc/",
+  "versionString": "0.1.18",
+  "copyright": "2026 wei lai",
+  "demoAccountRequired": false,
+  "notes": "QueryCraft is a native database client for iPhone and iPad. No QueryCraft account is required. Connections are made to a database chosen by the user.\n\nReview walkthrough: Create a MySQL connection to relational.fel.cvut.cz, port 3306, user guest, password ctu-relational, database classicmodels. This is a public read-only teaching database. Open products or run SELECT COUNT(*) FROM products. The store screenshots use our separate local sample data.\n\nDatabase browsing and queries are free. Settings > iCloud Sync offers a 30-day trial, monthly, six-month and annual auto-renewable subscriptions, a non-consumable lifetime purchase and Restore Purchases. Sync requires iCloud. The purchase products are shared with the Mac version.",
+  "releaseType": "MANUAL"
+}

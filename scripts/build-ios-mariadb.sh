@@ -26,6 +26,11 @@ download() {
 }
 download "https://github.com/openssl/openssl/releases/download/openssl-$openssl_version/openssl-$openssl_version.tar.gz" "$openssl_sha" "$cache/openssl.tar.gz"
 download "https://archive.mariadb.org/connector-c-$mariadb_version/mariadb-connector-c-$mariadb_version-src.tar.gz" "$mariadb_sha" "$cache/mariadb.tar.gz"
+tar -xzOf "$cache/openssl.tar.gz" "openssl-$openssl_version/os-dep/Apple/PrivacyInfo.xcprivacy" \
+    | cmp - "$root/ThirdPartyLicenses/OpenSSL/PrivacyInfo.xcprivacy" || {
+    echo "Update the bundled OpenSSL privacy manifest from the pinned source archive." >&2
+    exit 1
+}
 
 build_slice() {
     local platform="$1" arch="$2" sdk platform_dir triple configure_target destination

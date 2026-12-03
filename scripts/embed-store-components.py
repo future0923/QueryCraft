@@ -15,6 +15,15 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 REQUIRED = {'mysql', 'postgresql', 'doris', 'redis', 'elasticsearch', 'kafka', 'milvus'}
 TRUST = '=anchor apple generic and certificate leaf[subject.OU] = "5975A7N3W3"'
+# Each framework keeps the SDK's ABI major. The signed Intel and ARM Kafka
+# releases use distinct OpenSSL majors; dyld must resolve each slice separately.
+KAFKA_SDK_FRAMEWORKS = {
+    'libcrypto.3.dylib': ('libcrypto3', 'OpenSSL'),
+    'libcrypto.4.dylib': ('libcrypto4', 'OpenSSL'),
+    'libssl.3.dylib': ('libssl3', 'OpenSSL'),
+    'libssl.4.dylib': ('libssl4', 'OpenSSL'),
+    'librdkafka.1.dylib': ('librdkafka1', 'nanopb'),
+}
 MACHO_MAGIC = {b'\xfe\xed\xfa\xce', b'\xce\xfa\xed\xfe', b'\xfe\xed\xfa\xcf', b'\xcf\xfa\xed\xfe',
                b'\xca\xfe\xba\xbe', b'\xbe\xba\xfe\xca', b'\xca\xfe\xba\xbf', b'\xbf\xba\xfe\xca'}
 
@@ -59,16 +68,58 @@ def remove_build_rpaths(app, identity):
 
 
 def run(*args):
-    return subprocess.check_output(list(map(str, args)), stderr=subprocess.STDOUT)
+    try:
+        return subprocess.check_output(list(map(str, args)), stderr=subprocess.STDOUT)
+    except subprocess.CalledProcessError as error:
+        raise RuntimeError(error.output.decode(errors='replace')) from error
+
+
+def package_kafka_sdks(driver):
+    """Turn verified dylibs into resource-bearing macOS frameworks before signing."""
+    directory = driver / 'Contents/Frameworks'
+    libraries = [p for p in directory.glob('*.dylib') if p.name.startswith(('libssl.', 'libcrypto.', 'librdkafka.'))]
+    if not libraries or any(p.name not in KAFKA_SDK_FRAMEWORKS for p in libraries):
+        raise ValueError('Review Kafka SDK versions and privacy manifests before packaging')
+    changes = []
+    framework_binaries = {}
+    for library in libraries:
+        name, manifest = KAFKA_SDK_FRAMEWORKS[library.name]
+        framework = directory / (name + '.framework')
+        version = framework / 'Versions/A'
+        resources = version / 'Resources'
+        resources.mkdir(parents=True)
+        binary = version / name
+        library.rename(binary)
+        shutil.copyfile(ROOT / 'ThirdPartyLicenses' / manifest / 'PrivacyInfo.xcprivacy', resources / 'PrivacyInfo.xcprivacy')
+        metadata = {
+            'CFBundleExecutable': name, 'CFBundleName': name, 'CFBundlePackageType': 'FMWK',
+            'CFBundleIdentifier': 'io.github.future0923.QueryCraft.Kafka.' + name,
+            'CFBundleInfoDictionaryVersion': '6.0', 'CFBundleVersion': '1',
+            'CFBundleShortVersionString': '1.0', 'CFBundleSupportedPlatforms': ['MacOSX'],
+        }
+        (resources / 'Info.plist').write_bytes(plistlib.dumps(metadata))
+        (framework / 'Versions/Current').symlink_to('A')
+        (framework / name).symlink_to('Versions/Current/' + name)
+        (framework / 'Resources').symlink_to('Versions/Current/Resources')
+        install_name = f'@rpath/{framework.name}/Versions/A/{name}'
+        framework_binaries[binary] = install_name
+        changes.extend(['-change', '@rpath/' + library.name, install_name])
+    for binary in driver.rglob('*'):
+        if is_macho(binary):
+            identity = ['-id', framework_binaries[binary]] if binary in framework_binaries else []
+            run('install_name_tool', *identity, *changes, binary)
 
 
 def embed(source, app, architectures, identity=None):
     source = source.resolve()
     drivers = list((source / 'Drivers').glob('*.querycraftdriver'))
     found = set()
+    kafka = None
     for bundle in drivers:
         info = plistlib.loads((bundle / 'Contents/Info.plist').read_bytes())
         kind = info.get('QCDriverDatabaseType')
+        if kind == 'kafka':
+            kafka = bundle
         if kind in found or info.get('QCDriverAPIVersion') != 5:
             raise ValueError('Duplicate driver or incompatible Driver API')
         found.add(kind)
@@ -95,6 +146,8 @@ def embed(source, app, architectures, identity=None):
         (staging / 'Drivers').mkdir(parents=True)
         for driver in drivers:
             shutil.copytree(driver, staging / 'Drivers' / driver.name, symlinks=True)
+            if driver == kafka:
+                package_kafka_sdks(staging / 'Drivers' / driver.name)
         shutil.copytree(ssh, staging / ssh.name, symlinks=True)
         if identity:
             code = [p for p in staging.rglob('*') if not p.is_symlink() and

@@ -116,6 +116,23 @@ def check(app, signed=True, architectures=None):
         installed.add(kind)
         if metadata.get('QCDriverAPIVersion') != 5:
             errors.append(f'Incompatible driver API: {driver.name}')
+        if kind == 'kafka':
+            frameworks = driver / 'Contents/Frameworks'
+            for dylib, (name, sdk) in _components.KAFKA_SDK_FRAMEWORKS.items():
+                if (frameworks / dylib).exists():
+                    errors.append(f'Unbundled Kafka SDK lacks its own privacy resources: {dylib}')
+                framework = frameworks / (name + '.framework')
+                if not framework.is_dir():
+                    if name == 'librdkafka1':
+                        errors.append(f'Missing Kafka SDK framework: {name}')
+                    continue
+                resources = framework / 'Versions/A/Resources'
+                manifest = resources / 'PrivacyInfo.xcprivacy'
+                source = _components.ROOT / 'ThirdPartyLicenses' / sdk / 'PrivacyInfo.xcprivacy'
+                if not manifest.is_file() or manifest.read_bytes() != source.read_bytes():
+                    errors.append(f'Missing or unexpected {sdk} privacy manifest in {framework.name}')
+                if not (framework / name).is_file():
+                    errors.append(f'Missing framework executable: {name}')
     if installed != DRIVERS:
         errors.append(f'Bundled driver set differs: {sorted(DRIVERS - installed)} missing')
     ssh = app / 'Contents/PlugIns/QueryCraftSSH.bundle'
