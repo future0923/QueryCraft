@@ -25,6 +25,7 @@ struct WorkspaceDatabaseObjectDetailTabHost: NSViewRepresentable {
     let exportFileName: String
     let exportController: WorkspaceDataExportController
     let searchController: WorkspaceGridSearchController
+    let structureSearchController: WorkspaceGridSearchController
     let prepareCellEdit: ((WorkspaceDatabaseDataCellEditTarget) ->
         WorkspaceDatabaseDataCellInlineEditContext?)?
     let prepareCellEditAsync: ((WorkspaceDatabaseDataCellEditTarget) async ->
@@ -127,7 +128,7 @@ struct WorkspaceDatabaseObjectDetailTabHost: NSViewRepresentable {
             exportAllRowsProvider: exportAllRowsProvider,
             exportFileName: exportFileName,
             exportController: exportController,
-            searchController: searchController,
+            searchController: tab == .structure ? structureSearchController : searchController,
             prepareCellEdit: prepareCellEdit,
             prepareCellEditAsync: prepareCellEditAsync,
             updateCellEdit: updateCellEdit,

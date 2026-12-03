@@ -2,6 +2,7 @@ import SwiftUI
 
 struct WorkspaceDatabaseObjectDetailsTabContent: Equatable, View {
     var highlightContext: SQLHighlightContext = .generic
+    let searchController: WorkspaceGridSearchController
     let state: WorkspaceDatabaseObjectDetailsState
     let tab: WorkspaceDatabaseObjectDetailTab
     let retry: () -> Void
@@ -70,7 +71,8 @@ struct WorkspaceDatabaseObjectDetailsTabContent: Equatable, View {
                             }
                         ),
                         setPrimaryKey: setSchemaColumnPrimaryKey,
-                        delete: deleteSchemaColumn
+                        delete: deleteSchemaColumn,
+                        searchController: searchController
                     )
                 }
             case .ddl:

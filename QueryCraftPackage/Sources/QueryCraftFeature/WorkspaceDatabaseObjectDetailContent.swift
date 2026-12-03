@@ -24,6 +24,7 @@ struct WorkspaceDatabaseObjectDetailContent: View {
     let exportFileName: String
     let exportController: WorkspaceDataExportController
     let searchController: WorkspaceGridSearchController
+    let structureSearchController: WorkspaceGridSearchController
     let prepareCellEdit: ((WorkspaceDatabaseDataCellEditTarget) ->
         WorkspaceDatabaseDataCellInlineEditContext?)?
     let prepareCellEditAsync: ((WorkspaceDatabaseDataCellEditTarget) async ->
@@ -99,6 +100,7 @@ struct WorkspaceDatabaseObjectDetailContent: View {
             exportFileName: exportFileName,
             exportController: exportController,
             searchController: searchController,
+            structureSearchController: structureSearchController,
             prepareCellEdit: prepareCellEdit,
             prepareCellEditAsync: prepareCellEditAsync,
             updateCellEdit: updateCellEdit,

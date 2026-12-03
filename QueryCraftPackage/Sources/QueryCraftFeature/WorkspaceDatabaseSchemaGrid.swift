@@ -81,6 +81,7 @@ struct WorkspaceDatabaseSchemaGrid: NSViewRepresentable {
     let primaryKeyColumnIDs: Set<UUID>
     let setPrimaryKey: @MainActor (UUID, Bool) -> Void
     let delete: @MainActor (UUID) -> Void
+    var searchController: WorkspaceGridSearchController? = nil
 
     func makeCoordinator() -> WorkspaceDatabaseSchemaGridCoordinator {
         WorkspaceDatabaseSchemaGridCoordinator(
@@ -98,7 +99,8 @@ struct WorkspaceDatabaseSchemaGrid: NSViewRepresentable {
             updateIndex: updateIndex,
             primaryKeyColumnIDs: primaryKeyColumnIDs,
             setPrimaryKey: setPrimaryKey,
-            delete: delete
+            delete: delete,
+            searchController: searchController
         )
     }
 

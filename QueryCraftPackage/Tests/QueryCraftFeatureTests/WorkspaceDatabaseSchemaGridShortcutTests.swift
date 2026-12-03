@@ -288,24 +288,132 @@ struct WorkspaceDatabaseSchemaGridShortcutTests {
         #expect(rowView.isEditable(at: 3))
         coordinator.stopKeyCommandMonitoring()
     }
+
+    @Test(arguments: [
+        WorkspaceDatabaseSchemaEditingDescriptor.schemaGridTest,
+        .schemaGridPostgreSQL, .unavailable,
+    ])
+    func structureFindRevealsCellsInTheCurrentTable(
+        descriptor: WorkspaceDatabaseSchemaEditingDescriptor
+    ) async throws {
+        typealias Item = WorkspaceDatabaseSchemaEditorState.ColumnItem
+        func item(_ name: String, comment: String = "") -> Item {
+            Item(column: WorkspaceDatabaseColumn(name: name, type: "int", collation: nil,
+                isNullable: false, key: "", defaultValue: nil, extra: "", comment: comment))
+        }
+        var columns = (0..<100).map { item("field_\($0)") }
+        columns[1] = item("owner_id")
+        columns[98] = item("agent_id", comment: "负责人 OWNER")
+        var selectedID: UUID?
+        let selection = Binding(get: { selectedID }, set: { selectedID = $0 })
+        let search = WorkspaceGridSearchController()
+        let coordinator = WorkspaceDatabaseSchemaGridCoordinator(
+            content: .columns(columns), descriptor: descriptor, schemaChoices: .empty,
+            availableColumnNames: [], selection: selection, isEditable: descriptor.canEdit,
+            usesAlternatingRows: true, accessibilityIdentifier: "structureFind",
+            add: {}, duplicate: { _ in }, updateColumn: { _, _ in }, updateIndex: { _, _ in },
+            primaryKeyColumnIDs: [], setPrimaryKey: { _, _ in }, delete: { _ in },
+            searchController: search
+        )
+        let scroll = coordinator.makeScrollView()
+        defer { coordinator.stopKeyCommandMonitoring() }
+        let table = try #require(scroll.documentView as? WorkspaceDirectDrawTableView)
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 300, height: 180),
+            styleMask: [.titled], backing: .buffered, defer: false)
+        window.contentView = scroll
+        defer { window.contentView = nil }
+        scroll.layoutSubtreeIfNeeded()
+        func column(_ identifier: String) -> Int {
+            table.column(withIdentifier: NSUserInterfaceItemIdentifier("databaseSchema." + identifier))
+        }
+        try #require(column("comment") > 1)
+        table.moveColumn(column("comment"), toColumn: 1)
+        table.moveColumn(column("name"), toColumn: table.numberOfColumns - 1)
+        if !descriptor.canEdit {
+            #expect(table.numberOfColumns == 5) // Includes the leading status column.
+            #expect(table.canEditCellHandler?(1, column("name")) == false)
+        }
+        func expectHit(row: Int, field: String, id: UUID) {
+            let index = column(field)
+            #expect(table.gridSelection.active == WorkspaceGridCoordinate(row: row, column: index))
+            #expect(selectedID == id)
+            #expect(scroll.documentVisibleRect.intersects(table.frameOfCell(atColumn: index, row: row)))
+        }
+
+        table.findInData(nil)
+        #expect(search.isPresented)
+        search.query = "owner"
+        try await waitForSearch(search)
+        #expect(search.matches.count == 2)
+        expectHit(row: 1, field: "name", id: columns[1].id)
+        search.selectNextMatch()
+        expectHit(row: 98, field: "comment", id: columns[98].id)
+        search.selectNextMatch()
+        expectHit(row: 1, field: "name", id: columns[1].id)
+        search.selectPreviousMatch()
+        expectHit(row: 98, field: "comment", id: columns[98].id)
+
+        search.query = "不存在的字段"
+        try await waitForSearch(search)
+        #expect(search.matches.isEmpty)
+        #expect(table.numberOfRows == columns.count)
+        let direct = WorkspaceGridCoordinate(row: 17, column: column("name"))
+        table.selectGridRange(anchor: direct, active: direct)
+        search.selectNextMatch()
+        #expect(selectedID == columns[17].id)
+        #expect(table.gridSelection.active == direct)
+
+        // Replace the object before the old query has finished debouncing.
+        search.query = "负责人"
+        let replacement = [item("replacement_id", comment: "负责人")]
+        coordinator.update(content: .columns(replacement), descriptor: descriptor, schemaChoices: .empty,
+            availableColumnNames: [], selection: selection, isEditable: descriptor.canEdit,
+            usesAlternatingRows: true, accessibilityIdentifier: "structureFind", add: {},
+            duplicate: { _ in }, updateColumn: { _, _ in }, updateIndex: { _, _ in },
+            primaryKeyColumnIDs: [], setPrimaryKey: { _, _ in }, delete: { _ in })
+        try await waitForSearch(search)
+        #expect(search.matches.count == 1)
+        expectHit(row: 0, field: "comment", id: replacement[0].id)
+    }
+
+    private func waitForSearch(_ search: WorkspaceGridSearchController) async throws {
+        let deadline = ContinuousClock.now + .seconds(5)
+        while search.isSearching && ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        try #require(!search.isSearching)
+    }
 }
 
 private extension WorkspaceDatabaseSchemaEditingDescriptor {
-    static let schemaGridTest = Self(
-        columnFields: ColumnField.allCases,
-        indexFields: IndexField.allCases,
-        defaultColumnType: "VARCHAR(255)",
-        columnTypes: ["INT", "VARCHAR(255)"],
-        indexKinds: WorkspaceDatabaseSchemaEditorState.IndexKind.allCases,
-        indexMethods: ["BTREE", "HASH"],
-        generatedStorages: WorkspaceDatabaseSchemaEditorState.GeneratedStorage
-            .allCases,
-        automaticValueStyle: .autoIncrement,
-        supportsTableOptions: true,
-        supportsColumnVisibility: true,
-        supportsOnUpdateExpression: true,
-        supportsAlteringGeneratedColumns: true,
-        supportsIndexPrefixLength: true,
-        supportsIndexDirection: true
+    static let schemaGridTest = schemaGridDescriptor(
+        columnFields: ColumnField.allCases, automaticValueStyle: .autoIncrement
     )
+    static let schemaGridPostgreSQL = schemaGridDescriptor(
+        columnFields: [.name, .type, .primaryKey, .nullable, .defaultValue, .automaticValue,
+                       .generatedStorage, .generationExpression, .comment],
+        automaticValueStyle: .identity
+    )
+
+    private static func schemaGridDescriptor(
+        columnFields: [ColumnField], automaticValueStyle: AutomaticValueStyle
+    ) -> Self {
+        Self(
+            columnFields: columnFields,
+            indexFields: IndexField.allCases,
+            defaultColumnType: "VARCHAR(255)",
+            columnTypes: ["INT", "VARCHAR(255)"],
+            indexKinds: WorkspaceDatabaseSchemaEditorState.IndexKind.allCases,
+            indexMethods: ["BTREE", "HASH"],
+            generatedStorages: WorkspaceDatabaseSchemaEditorState.GeneratedStorage
+                .allCases,
+            automaticValueStyle: automaticValueStyle,
+            supportsTableOptions: true,
+            supportsColumnVisibility: true,
+            supportsOnUpdateExpression: true,
+            supportsAlteringGeneratedColumns: true,
+            supportsIndexPrefixLength: true,
+            supportsIndexDirection: true
+        )
+    }
 }

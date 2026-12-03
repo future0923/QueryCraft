@@ -160,6 +160,7 @@ struct WorkspaceDatabaseObjectDetailTabRoot: Equatable, View {
         case .structure, .options, .ddl:
             WorkspaceDatabaseObjectDetailsTabContent(
                 highlightContext: highlightContext,
+                searchController: searchController,
                 state: detailsState,
                 tab: tab,
                 retry: retry,

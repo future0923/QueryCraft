@@ -10,6 +10,8 @@ final class WorkspaceDatabaseSchemaGridCoordinator: NSObject {
         "databaseSchema.row"
     )
 
+    private let searchController: WorkspaceGridSearchController?
+    private var searchSource: WorkspaceDatabaseStructureSearchSource?
     private var content: WorkspaceDatabaseSchemaGridContent
     private var descriptor: WorkspaceDatabaseSchemaEditingDescriptor
     private var schemaChoices: WorkspaceDatabaseSchemaChoices
@@ -82,8 +84,10 @@ final class WorkspaceDatabaseSchemaGridCoordinator: NSObject {
         ) -> Void,
         primaryKeyColumnIDs: Set<UUID>,
         setPrimaryKey: @escaping @MainActor (UUID, Bool) -> Void,
-        delete: @escaping @MainActor (UUID) -> Void
+        delete: @escaping @MainActor (UUID) -> Void,
+        searchController: WorkspaceGridSearchController? = nil
     ) {
+        self.searchController = searchController
         self.content = content
         self.descriptor = descriptor
         self.schemaChoices = schemaChoices
@@ -111,6 +115,7 @@ final class WorkspaceDatabaseSchemaGridCoordinator: NSObject {
         tableView.dataSource = self
         tableView.delegate = self
         tableView.workspaceDataSource = self
+        tableView.gridSearchController = searchController
         tableView.rowNumberIdentifier = Self.statusIdentifier
         let headerView = WorkspaceGridHeaderView()
         headerView.resetColumnWidths = { [weak self] in
@@ -149,6 +154,10 @@ final class WorkspaceDatabaseSchemaGridCoordinator: NSObject {
         startKeyCommandMonitoring()
         rebuildColumns(in: tableView)
         syncTableSelection()
+        updateSearchSource()
+        searchController?.attachSelectionHandler { [weak self] match in
+            self?.revealSearchMatch(match)
+        }
         return scrollView
     }
 
@@ -234,6 +243,40 @@ final class WorkspaceDatabaseSchemaGridCoordinator: NSObject {
             }
         }
         syncTableSelection()
+        updateSearchSource()
+    }
+
+    private func updateSearchSource() {
+        guard let searchController, case let .columns(items) = content else { return }
+        if searchController.canSearch, let searchSource,
+           searchSource.items == items,
+           searchSource.fields == fields,
+           searchSource.primaryKeyColumnIDs == primaryKeyColumnIDs,
+           searchSource.automaticValueStyle == descriptor.automaticValueStyle {
+            return
+        }
+        let source = WorkspaceDatabaseStructureSearchSource(
+            items: items,
+            fields: fields,
+            primaryKeyColumnIDs: primaryKeyColumnIDs,
+            automaticValueStyle: descriptor.automaticValueStyle
+        )
+        searchSource = source
+        searchController.update(source: source)
+    }
+
+    private func revealSearchMatch(_ match: WorkspaceGridSearchMatch) {
+        guard let tableView, let searchController,
+              searchController.isPresented, !searchController.isSearching,
+              (0..<content.count).contains(match.rowIndex),
+              fields.indices.contains(match.dataColumnIndex)
+        else { return }
+        let column = tableView.column(withIdentifier: fields[match.dataColumnIndex].identifier)
+        guard column >= 0 else { return }
+        let cell = WorkspaceGridCoordinate(row: match.rowIndex, column: column)
+        tableView.selectGridRange(anchor: cell, active: cell)
+        tableView.scrollRowToVisible(cell.row)
+        tableView.scrollColumnToVisible(cell.column)
     }
 
     private func refreshVisibleRows(
@@ -1540,52 +1583,6 @@ final class WorkspaceDatabaseSchemaGridCoordinator: NSObject {
         }
     }
 
-    private func columnDisplayValue(
-        _ field: WorkspaceDatabaseSchemaEditingDescriptor.ColumnField,
-        definition: WorkspaceDatabaseSchemaEditorState.ColumnDefinition,
-        isPrimaryKey: Bool
-    ) -> String {
-        switch field {
-        case .name:
-            definition.name
-        case .type:
-            definition.type
-        case .characterSet:
-            definition.supportsCharacterSetAndCollation
-                ? (definition.characterSet.isEmpty ? "default" : definition.characterSet)
-                : ""
-        case .collation:
-            definition.supportsCharacterSetAndCollation
-                ? (definition.collation.isEmpty ? "default" : definition.collation)
-                : ""
-        case .primaryKey, .nullable:
-            ""
-        case .defaultValue:
-            if definition.isGenerated {
-                "EMPTY"
-            } else {
-                switch definition.defaultMode {
-                case .none: "EMPTY"
-                case .null: "NULL"
-                case .value, .expression:
-                    definition.defaultValue.isEmpty ? "''" : definition.defaultValue
-                }
-            }
-        case .automaticValue:
-            descriptor.automaticValueStyle == .identity
-                ? ""
-                : (definition.extraDisplayValue.isEmpty
-                    ? "NONE"
-                    : definition.extraDisplayValue)
-        case .generatedStorage:
-            definition.isGenerated ? definition.generatedStorage.rawValue : ""
-        case .generationExpression:
-            definition.generationExpression
-        case .comment:
-            definition.comment
-        }
-    }
-
     private func indexDisplayValue(
         _ field: WorkspaceDatabaseSchemaEditingDescriptor.IndexField,
         definition: WorkspaceDatabaseSchemaEditorState.IndexDefinition
@@ -1619,7 +1616,7 @@ final class WorkspaceDatabaseSchemaGridCoordinator: NSObject {
             let supportsCharacterOptions =
                 definition.supportsCharacterSetAndCollation
             let isPrimaryKey = primaryKeyColumnIDs.contains(item.id)
-            let canEditItem = isEditable && !item.isDeleted && item.isEditable
+            let canEditItem = isEditable && descriptor.canEdit && !item.isDeleted && item.isEditable
             var editableIndexes = canEditItem ? Set(fields.indices) : []
             for (index, field) in fields.enumerated() {
                 guard let columnField = field.columnField else { continue }
@@ -1686,10 +1683,10 @@ final class WorkspaceDatabaseSchemaGridCoordinator: NSObject {
             return WorkspaceDatabaseSchemaGridRowPresentation(
                 id: item.id,
                 values: fields.compactMap(\.columnField).map {
-                    columnDisplayValue(
-                        $0,
-                        definition: definition,
-                        isPrimaryKey: isPrimaryKey
+                    definition.gridValue(
+                        for: $0,
+                        isPrimaryKey: isPrimaryKey,
+                        automaticValueStyle: descriptor.automaticValueStyle
                     )
                 },
                 booleanValues: booleanValues,
@@ -1771,13 +1768,6 @@ final class WorkspaceDatabaseSchemaGridCoordinator: NSObject {
                 id: row,
                 values: fields.compactMap(\.columnField).map { field in
                     let value: String = switch field {
-                    case .primaryKey:
-                        primaryKeyColumnIDs.contains(item.id) ? "1" : "0"
-                    case .nullable:
-                        definition.isNullable ? "1" : "0"
-                    case .automaticValue
-                        where descriptor.automaticValueStyle == .identity:
-                        definition.isAutoIncrement ? "1" : "0"
                     case .defaultValue:
                         switch definition.defaultMode {
                         case .none: ""
@@ -1785,10 +1775,10 @@ final class WorkspaceDatabaseSchemaGridCoordinator: NSObject {
                         case .value, .expression: definition.defaultValue
                         }
                     default:
-                        columnDisplayValue(
-                            field,
-                            definition: definition,
-                            isPrimaryKey: primaryKeyColumnIDs.contains(item.id)
+                        definition.gridValue(
+                            for: field,
+                            isPrimaryKey: primaryKeyColumnIDs.contains(item.id),
+                            automaticValueStyle: descriptor.automaticValueStyle
                         )
                     }
                     return .text(value)

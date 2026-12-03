@@ -14,6 +14,7 @@ struct WorkspaceNewTableDetailView: View {
     @State private var submissionTask: Task<Void, Never>?
     @State private var schemaChoicesTask: Task<Void, Never>?
     @State private var pendingExecutionPlan: WorkspaceDatabaseSchemaExecutionPlan?
+    @State private var structureSearchController = WorkspaceGridSearchController()
 
     var body: some View {
         VStack(spacing: 0) {
@@ -31,7 +32,8 @@ struct WorkspaceNewTableDetailView: View {
                         update: updateColumn,
                         primaryKeyColumnIDs: primaryKeyColumnIDs,
                         setPrimaryKey: setPrimaryKey,
-                        delete: deleteColumn
+                        delete: deleteColumn,
+                        searchController: structureSearchController
                     )
 
                 case .indexes:
@@ -99,10 +101,20 @@ struct WorkspaceNewTableDetailView: View {
                 }
 
                 Spacer()
+
+                if draft.selectedTab == .structure, !draft.editor.columns.isEmpty {
+                    WorkspaceGridSearchControl(controller: structureSearchController)
+                        .foregroundStyle(.primary)
+                }
             }
             .foregroundStyle(.secondary)
             .padding(.horizontal, 12)
             .frame(height: 40)
+            .workspaceFocusedValue(
+                \.workspaceGridSearchActions,
+                draft.selectedTab == .structure && !draft.editor.columns.isEmpty
+                    ? WorkspaceGridSearchCommandActions(search: structureSearchController.present) : nil
+            )
         }
         .workspaceFocusedValue(
             \.workspaceDatabaseSchemaRowActions,
@@ -170,6 +182,12 @@ struct WorkspaceNewTableDetailView: View {
         }
         .onChange(of: schemaInspectorContext) { _, _ in
             publishInspectorContext()
+        }
+        .onChange(of: draft.editor.columns.isEmpty) { _, isEmpty in
+            if isEmpty {
+                structureSearchController.dismiss()
+                structureSearchController.clearSource()
+            }
         }
         .onDisappear {
             schemaChoicesTask?.cancel()

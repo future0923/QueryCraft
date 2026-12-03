@@ -25,11 +25,14 @@ struct WorkspaceDatabaseSchemaGridField: Equatable {
     ) -> [Self] {
         switch kind {
         case .column:
-            descriptor.columnFields.compactMap {
+            // Read-only drivers still supply these column properties in object details.
+            let fields: [WorkspaceDatabaseSchemaEditingDescriptor.ColumnField] =
+                descriptor.canEdit ? descriptor.columnFields : [.name, .type, .nullable, .comment]
+            return fields.compactMap {
                 columnField($0, descriptor: descriptor)
             }
         case .index:
-            descriptor.indexFields.map(indexField)
+            return descriptor.indexFields.map(indexField)
         }
     }
 

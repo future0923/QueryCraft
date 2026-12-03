@@ -14,6 +14,7 @@ struct WorkspaceDatabaseObjectDetailBottomBar: View {
     let loadRange: (_ limit: Int, _ offset: Int) -> Void
     let exportController: WorkspaceDataExportController
     let searchController: WorkspaceGridSearchController
+    let structureSearchController: WorkspaceGridSearchController?
     let isDataFilterPresented: Bool
     let hasActiveDataFilter: Bool
     let isDataFilterVisible: Bool
@@ -63,6 +64,11 @@ struct WorkspaceDatabaseObjectDetailBottomBar: View {
 
                 if selectedTab == .structure, objectKind.isElasticsearchDocumentResource {
                     mappingActions
+                }
+
+                if selectedTab == .structure, let structureSearchController {
+                    WorkspaceGridSearchControl(controller: structureSearchController)
+                        .foregroundStyle(.primary)
                 }
 
                 if selectedTab == .data, let sendKafkaMessage {
@@ -158,6 +164,12 @@ struct WorkspaceDatabaseObjectDetailBottomBar: View {
         .foregroundStyle(.secondary)
         .padding(.horizontal, 12)
         .frame(height: 40)
+        .workspaceFocusedValue(
+            \.workspaceGridSearchActions,
+            selectedTab == .structure ? structureSearchController.map {
+                WorkspaceGridSearchCommandActions(search: $0.present)
+            } : nil
+        )
         .accessibilityIdentifier("databaseObjectDetailBottomBar")
     }
 

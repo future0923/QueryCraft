@@ -2,6 +2,7 @@ import SwiftUI
 
 struct WorkspaceGridSearchBar: View {
     @Bindable var controller: WorkspaceGridSearchController
+    var placeholder = AppCopy.current.text("在数据中查找", "Find in Data")
 
     var body: some View {
         let indexes = controller.searchableColumnIndexes
@@ -40,10 +41,7 @@ struct WorkspaceGridSearchBar: View {
 
             WorkspaceGridSearchField(
                 text: $controller.query,
-                placeholder: AppCopy.current.text(
-                    "在数据中查找",
-                    "Find in Data"
-                ),
+                placeholder: placeholder,
                 focusRequest: controller.focusRequest,
                 submit: controller.selectNextMatch,
                 cancel: controller.dismiss

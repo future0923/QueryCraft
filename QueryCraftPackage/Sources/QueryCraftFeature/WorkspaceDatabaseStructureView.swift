@@ -15,11 +15,12 @@ struct WorkspaceDatabaseStructureView: View {
     let primaryKeyColumnIDs: Set<UUID>
     let setPrimaryKey: @MainActor (UUID, Bool) -> Void
     let delete: @MainActor (UUID) -> Void
+    let searchController: WorkspaceGridSearchController
 
     @State private var preferences = ApplicationPreferences.shared
 
     var body: some View {
-        Group {
+        VStack(spacing: 0) {
             if columns.isEmpty {
                 ContentUnavailableView(
                     AppCopy.current.text("没有字段", "No Columns"),
@@ -27,6 +28,13 @@ struct WorkspaceDatabaseStructureView: View {
                 )
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
+                if searchController.isPresented {
+                    WorkspaceGridSearchBar(
+                        controller: searchController,
+                        placeholder: AppCopy.current.text("在结构中查找", "Find in Structure")
+                    )
+                }
+
                 WorkspaceDatabaseSchemaGrid(
                     content: .columns(columns),
                     descriptor: descriptor,
@@ -45,10 +53,15 @@ struct WorkspaceDatabaseStructureView: View {
                     updateIndex: { _, _ in },
                     primaryKeyColumnIDs: primaryKeyColumnIDs,
                     setPrimaryKey: setPrimaryKey,
-                    delete: delete
+                    delete: delete,
+                    searchController: searchController
                 )
             }
         }
+        .workspaceFocusedValue(
+            \.workspaceGridSearchActions,
+            columns.isEmpty ? nil : WorkspaceGridSearchCommandActions(search: searchController.present)
+        )
         .accessibilityIdentifier("databaseObjectStructure")
     }
 }

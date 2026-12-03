@@ -35,6 +35,7 @@ struct WorkspaceDatabaseObjectDetailView: View {
     @State private var kafkaTopicDetailsRequestID = UUID()
     @State private var exportController = WorkspaceDataExportController()
     @State private var searchController = WorkspaceGridSearchController()
+    @State private var structureSearchController = WorkspaceGridSearchController()
     @State private var pendingInspectorUpdates:
         [WorkspaceDatabaseInspectorPendingUpdate] = []
     @State private var cellEditErrorMessage = ""
@@ -131,6 +132,13 @@ struct WorkspaceDatabaseObjectDetailView: View {
         return WorkspaceGridColumnVisibility(scope: .table(parts), names: page.columns.map(\.name), preferences: .tables)
     }
 
+    private var hasSearchableStructure: Bool {
+        guard model.databaseType != .kafka, !isElasticsearchObject,
+              case let .loaded(details) = model.selectedObjectDetailsState,
+              details.documentMappingFields == nil else { return false }
+        return !schemaEditor.columns.isEmpty
+    }
+
     private var detailContent: some View {
         VStack(spacing: 0) {
             if model.databaseType == .kafka && selectedTab == .data {
@@ -203,6 +211,7 @@ struct WorkspaceDatabaseObjectDetailView: View {
                 exportFileName: selection.objectName,
                 exportController: exportController,
                 searchController: searchController,
+                structureSearchController: structureSearchController,
                 prepareCellEdit: synchronousCellEditPreparer,
                 prepareCellEditAsync: asynchronousCellEditPreparer,
                 updateCellEdit: updateInlineCellEdit,
@@ -270,6 +279,7 @@ struct WorkspaceDatabaseObjectDetailView: View {
                 loadRange: loadDataRange,
                 exportController: exportController,
                 searchController: searchController,
+                structureSearchController: hasSearchableStructure ? structureSearchController : nil,
                 isDataFilterPresented: isCurrentDataFilterPresented,
                 hasActiveDataFilter: currentAppliedDataFilter.isActive,
                 isDataFilterVisible: model.databaseType != .kafka && model.databaseType != .milvus,
@@ -341,6 +351,12 @@ struct WorkspaceDatabaseObjectDetailView: View {
 
     private var observedContent: some View {
         detailContent
+        .onChange(of: hasSearchableStructure) { _, isAvailable in
+            if !isAvailable {
+                structureSearchController.dismiss()
+                structureSearchController.clearSource()
+            }
+        }
         .task(id: kafkaJSONLoadID) {
             guard model.databaseType == .kafka, kafkaJSONTableEnabled else { return }
             await kafkaJSONTable.load(model.selectedObjectDataState.page,
