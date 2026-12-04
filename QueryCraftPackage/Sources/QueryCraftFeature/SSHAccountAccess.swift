@@ -5,15 +5,17 @@ struct SSHAccountAccess: Equatable, Sendable {
     var fileRead: Bool
     var fileManagement: Bool
     var fileTransfer: Bool
+
     init(id: UUID, policy: MCPPolicy) {
-        fileManagement = policy.ssh?.fileManagementConnectionIDs.contains(id) == true
-        access = SSHAccess.current(id: id, policy: policy)
-        fileRead = policy.ssh?.fileReadConnectionIDs.contains(id) == true
-        fileTransfer = policy.ssh?.fileTransferConnectionIDs.contains(id) == true
+        let access = SSHAccess.current(id: id, policy: policy)
+        self.access = access
+        fileManagement = access == .all || policy.ssh?.fileManagementConnectionIDs.contains(id) == true
+        fileRead = access == .all || policy.ssh?.fileReadConnectionIDs.contains(id) == true
+        fileTransfer = access == .all || policy.ssh?.fileTransferConnectionIDs.contains(id) == true
     }
     func apply(id: UUID, to policy: inout MCPPolicy) {
         access.apply(id: id, to: &policy)
-        if access != .denied {
+        if access != .denied && access != .all {
             if fileManagement { policy.ssh?.fileManagementConnectionIDs.insert(id) } else { policy.ssh?.fileManagementConnectionIDs.remove(id) }
             if fileRead { policy.ssh?.fileReadConnectionIDs.insert(id) } else { policy.ssh?.fileReadConnectionIDs.remove(id) }
             if fileTransfer { policy.ssh?.fileTransferConnectionIDs.insert(id) } else { policy.ssh?.fileTransferConnectionIDs.remove(id) }

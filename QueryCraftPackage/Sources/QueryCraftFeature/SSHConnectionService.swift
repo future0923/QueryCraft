@@ -3,24 +3,37 @@ import Foundation
 import Darwin
 
 enum SSHAccess: String, CaseIterable, Sendable {
-    case denied, connect, execute
+    case denied, connect, execute, all
+    static let desktopDefaultKey = "SSHNewConnectionMCPAccess"
+    static func desktopDefault(in defaults: UserDefaults = .standard) -> SSHAccess {
+        defaults.string(forKey: desktopDefaultKey).flatMap(SSHAccess.init(rawValue:)) ?? .denied
+    }
     var title: String {
         switch self {
         case .denied: AppCopy.current.text("禁止 MCP", "No MCP access")
         case .connect: AppCopy.current.text("允许连接", "Allow connections")
         case .execute: AppCopy.current.text("允许执行命令", "Allow commands")
+        case .all: AppCopy.current.text("所有 SSH 权限", "All SSH permissions")
         }
     }
     func apply(id: UUID, to policy: inout MCPPolicy) {
         var ssh = policy.ssh ?? MCPSSHPolicy()
-        ssh.connectionIDs.remove(id); ssh.executionConnectionIDs.remove(id)
+        ssh.connectionIDs.remove(id); ssh.executionConnectionIDs.remove(id); ssh.allAccessConnectionIDs.remove(id)
         if self != .denied { ssh.connectionIDs.insert(id) }
-        if self == .execute { ssh.executionConnectionIDs.insert(id) }
+        if self == .execute || self == .all { ssh.executionConnectionIDs.insert(id) }
+        if self == .all {
+            ssh.allAccessConnectionIDs.insert(id)
+            // Keep individual grants for MCP runtimes that predate full access.
+            ssh.fileReadConnectionIDs.insert(id)
+            ssh.fileTransferConnectionIDs.insert(id)
+            ssh.fileManagementConnectionIDs.insert(id)
+        }
         if self == .denied { ssh.fileReadConnectionIDs.remove(id); ssh.fileTransferConnectionIDs.remove(id); ssh.fileManagementConnectionIDs.remove(id) }
         policy.ssh = ssh
     }
     static func current(id: UUID, policy: MCPPolicy) -> Self {
         guard policy.ssh?.connectionIDs.contains(id) == true else { return .denied }
+        if policy.ssh?.hasFullAccess(id) == true { return .all }
         return policy.ssh?.executionConnectionIDs.contains(id) == true ? .execute : .connect
     }
 }
@@ -30,11 +43,14 @@ actor SSHConnectionService {
     let directory: URL
     private let credentials: any CredentialStore
     private let transport: (any SSHTransport)?
+    private let defaultAccess: @Sendable () -> SSHAccess
     init(directory: URL = QueryCraftStorageLocation.applicationSupportDirectory,
-         credentials: (any CredentialStore)? = nil, transport: (any SSHTransport)? = nil) {
+         credentials: (any CredentialStore)? = nil, transport: (any SSHTransport)? = nil,
+         defaultAccess: @escaping @Sendable () -> SSHAccess = { SSHAccess.desktopDefault() }) {
         self.directory = directory
         self.credentials = credentials ?? KeychainCredentialStore(directory: directory, allowsInteraction: true)
         self.transport = transport
+        self.defaultAccess = defaultAccess
     }
     var terminalCredentials: any CredentialStore { credentials }
     func connectionGroups() async throws -> [ConnectionGroup] {
@@ -49,17 +65,19 @@ actor SSHConnectionService {
         try SSHConnectionStore(directory: directory).move(profile, to: groupID, beforeID: beforeID)
         NotificationCenter.default.post(name: Self.settingsChanged, object: directory.path)
     }
-    func save(_ profile: SSHConnection, original: SSHConnection?, secret: String?, access: SSHAccess,
-              fileRead: Bool? = nil, fileTransfer: Bool? = nil, fileManagement: Bool? = nil, expectingAccess: SSHAccountAccess? = nil) async throws {
+    func save(_ profile: SSHConnection, original: SSHConnection?, secret enteredSecret: String?, access: SSHAccess?,
+              fileRead: Bool? = nil, fileTransfer: Bool? = nil, fileManagement: Bool? = nil,
+              expectingAccess: SSHAccountAccess? = nil, copyingCredentialFrom source: SSHConnection? = nil) async throws {
         try profile.validate()
-        guard secret == nil || profile.storesCredential,
-              secret.map({ !$0.contains("\0") && $0.utf8.count <= 65_536 }) ?? true else { throw MCPFailure("Invalid SSH credential.") }
         let lock = try accountLock(); defer { withExtendedLifetime(lock) {} }
         let store = SSHConnectionStore(directory: directory)
         guard try store.load().first(where: { $0.id == profile.id }) == original else {
             throw MCPFailure(AppCopy.current.text("连接已变化，请重新加载。", "The connection changed. Reload it."))
         }
         try SSHConnectionStore.validateRoutes(try store.load().filter { $0.id != profile.id } + [profile])
+        let secret = try await resolvedCredential(enteredSecret, copyingFrom: source, to: profile)
+        guard secret == nil || profile.storesCredential,
+              secret.map({ !$0.contains("\0") && $0.utf8.count <= 65_536 }) ?? true else { throw MCPFailure("Invalid SSH credential.") }
         let retainsSecret = original?.storesCredential == true && original?.authenticationMethod == profile.authenticationMethod && original?.privateKeyPath == profile.privateKeyPath
         if profile.storesCredential && secret == nil && !retainsSecret {
             throw MCPFailure(AppCopy.current.text("请输入密码或私钥口令。", "Enter the password or key passphrase."), code: .credentialUnavailable)
@@ -77,24 +95,16 @@ actor SSHConnectionService {
             if let original { try store.replace(profile, expecting: original, credentialChanged: changesCredential) } else { try store.insert(profile) }
             saved = true
             try MCPPolicyStore(directory: directory).update { policy in
-                if let expectingAccess, SSHAccountAccess(id: profile.id, policy: policy) != expectingAccess {
+                let current = SSHAccountAccess(id: profile.id, policy: policy)
+                if let expectingAccess, current != expectingAccess {
                     throw MCPFailure(AppCopy.current.text("授权已在其他页面修改，请重新打开后保存。", "Access changed in another view. Reopen before saving."))
                 }
-                access.apply(id: profile.id, to: &policy)
-                if access != .denied {
-                    if let fileManagement {
-                        if fileManagement { policy.ssh?.fileManagementConnectionIDs.insert(profile.id) }
-                        else { policy.ssh?.fileManagementConnectionIDs.remove(profile.id) }
-                    }
-                    if let fileRead {
-                        if fileRead { policy.ssh?.fileReadConnectionIDs.insert(profile.id) }
-                        else { policy.ssh?.fileReadConnectionIDs.remove(profile.id) }
-                    }
-                    if let fileTransfer {
-                        if fileTransfer { policy.ssh?.fileTransferConnectionIDs.insert(profile.id) }
-                        else { policy.ssh?.fileTransferConnectionIDs.remove(profile.id) }
-                    }
-                }
+                var grants = current
+                grants.access = access ?? (original == nil ? defaultAccess() : current.access)
+                grants.fileRead = fileRead ?? grants.fileRead
+                grants.fileTransfer = fileTransfer ?? grants.fileTransfer
+                grants.fileManagement = fileManagement ?? grants.fileManagement
+                grants.apply(id: profile.id, to: &policy)
             }
             NotificationCenter.default.post(name: Self.settingsChanged, object: directory.path)
         } catch {
@@ -119,18 +129,32 @@ actor SSHConnectionService {
         try store.remove(id: profile.id)
         NotificationCenter.default.post(name: Self.settingsChanged, object: directory.path)
     }
-    func test(_ profile: SSHConnection, secret: String?) async throws {
+    func test(_ profile: SSHConnection, secret enteredSecret: String?, copyingCredentialFrom source: SSHConnection? = nil) async throws {
         let plugin: any SSHTransport
         if let transport { plugin = transport }
         else { plugin = try SSHPlugin(bundleURL: SSHPlugin.bundleURL(in: directory)) }
         let jumps = try SSHConnectionStore.route(to: profile, in: SSHConnectionStore(directory: directory).load())
         guard jumps.isEmpty && profile.authenticationMethod != .agent || plugin.supportsRoutes else { throw MCPFailure("Upgrade SSH to 0.6.0 for jump hosts and agent authentication.", code: .unsupported) }
+        let secret = try await resolvedCredential(enteredSecret, copyingFrom: source, to: profile)
         let request = try await SSHRouteRequest.make(profile: profile, jumps: jumps, credentials: credentials, secretOverride: secret,
             timeoutMilliseconds: 15_000, maximumOutputBytes: 1024)
         try Task.checkCancellation()
         guard try SSHConnectionStore.route(to: profile, in: SSHConnectionStore(directory: directory).load()) == jumps else { throw MCPFailure("SSH jump configuration changed. Test again.") }
         let result = try await plugin.execute(request)
         try result.validate()
+    }
+
+    private func resolvedCredential(_ entered: String?, copyingFrom source: SSHConnection?, to profile: SSHConnection) async throws -> String? {
+        guard entered == nil, let source else { return entered }
+        let store = SSHConnectionStore(directory: directory)
+        guard source.id != profile.id, source.storesCredential, profile.storesCredential,
+              source.authenticationMethod == profile.authenticationMethod, source.privateKeyPath == profile.privateKeyPath,
+              try store.load().contains(source),
+              let secret = try await credentials.password(for: source.id),
+              try store.load().contains(source) else {
+            throw MCPFailure(AppCopy.current.text("无法复用原连接的凭据，请输入密码或私钥口令。", "The original credential could not be reused. Enter a password or key passphrase."), code: .credentialUnavailable)
+        }
+        return secret
     }
     /// Revalidate the reviewed script and the live terminal's pinned route before
     /// queuing any input. This does not read credentials or start another SSH job.

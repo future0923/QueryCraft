@@ -96,6 +96,56 @@ struct SSHSettingsTests {
         existing.authentication = .privateKey; existing.keyPath = "/different/key"; existing.keyHasPassphrase = true
         #expect(throws: MCPFailure.self) { try existing.profile() }
     }
+    @MainActor @Test func copiedConnectionUsesLatestDesktopDefaultAndOwnCredential() async throws {
+        let directory = root(); defer { try? FileManager.default.removeItem(at: directory) }
+        let source = profile(), credentials = InMemoryCredentialStore(), transport = RecordingSSHTransport()
+        let suite = "QueryCraftSSHDefaults-\(UUID())"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let service = SSHConnectionService(directory: directory, credentials: credentials, transport: transport, defaultAccess: {
+            UserDefaults(suiteName: suite).map { SSHAccess.desktopDefault(in: $0) } ?? .denied
+        })
+        try await service.save(source, original: nil, secret: "copy-fixture", access: .execute, fileRead: true)
+        let store = MCPPolicyStore(directory: directory)
+        let original = try store.load()
+        let draft = SSHConnectionDraft(duplicating: source, policy: original)
+        #expect(draft.id != source.id && draft.original == nil && draft.secret.isEmpty && draft.canReuseCopiedCredential)
+        draft.reuseCopiedCredential = false
+        #expect(throws: MCPFailure.self) { try draft.profile() }
+        draft.reuseCopiedCredential = true
+        await draft.test(service: service)
+        #expect(await transport.requests.first?.secret == "copy-fixture")
+        #expect(try await credentials.password(for: draft.id) == nil)
+
+        defaults.set(SSHAccess.all.rawValue, forKey: SSHAccess.desktopDefaultKey)
+        #expect(await draft.save(service: service))
+        let policy = try store.load()
+        #expect(SSHAccess.current(id: source.id, policy: policy) == .execute)
+        #expect(SSHAccess.current(id: draft.id, policy: policy) == .all)
+        #expect(policy.ssh?.allAccessConnectionIDs == [draft.id])
+        #expect(policy.ssh?.executionConnectionIDs == [source.id, draft.id])
+        #expect(policy.ssh?.fileReadConnectionIDs == [source.id, draft.id])
+        #expect(policy.ssh?.fileTransferConnectionIDs == [draft.id])
+        #expect(policy.ssh?.fileManagementConnectionIDs == [draft.id])
+        #expect(try await credentials.password(for: draft.id) == "copy-fixture")
+        try await service.remove(source)
+        #expect(try await credentials.password(for: draft.id) == "copy-fixture")
+    }
+
+    @MainActor @Test func missingCopyCredentialCanBeReplacedWithoutChangingSource() async throws {
+        let directory = root(); defer { try? FileManager.default.removeItem(at: directory) }
+        let source = profile(), credentials = InMemoryCredentialStore()
+        let service = SSHConnectionService(directory: directory, credentials: credentials, defaultAccess: { .denied })
+        try SSHConnectionStore(directory: directory).insert(source)
+        let draft = SSHConnectionDraft(duplicating: source, policy: MCPPolicy())
+        #expect(!(await draft.save(service: service)))
+        #expect(try await service.snapshot().profiles == [source])
+        draft.secret = "replacement"
+        #expect(await draft.save(service: service))
+        #expect(try await credentials.password(for: draft.id) == "replacement")
+        #expect(try await credentials.password(for: source.id) == nil)
+        #expect(SSHAccess.current(id: draft.id, policy: try MCPPolicyStore(directory: directory).load()) == .denied)
+    }
     @Test func localTestSendsNoCommandAndDoesNotRequireMCPEnablement() async throws {
         let directory = root(); defer { try? FileManager.default.removeItem(at: directory) }
         let transport = RecordingSSHTransport(), profile = profile()

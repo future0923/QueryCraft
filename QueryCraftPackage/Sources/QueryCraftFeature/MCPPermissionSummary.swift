@@ -4,6 +4,7 @@ enum MCPPermissionSummary {
     static func sshScope(_ access: SSHAccountAccess) -> String {
         let copy = AppCopy.current
         guard access.access != .denied else { return copy.text("禁止访问", "No access") }
+        if access.access == .all { return copy.text("所有文件操作", "All file operations") }
         var operations: [String] = []
         if access.fileRead { operations.append(copy.text("读取", "Read")) }
         if access.fileTransfer { operations.append(copy.text("传输", "Transfer")) }

@@ -36,6 +36,38 @@ struct MCPSSHTests {
         await runtime.shutdown()
     }
 
+    @Test func fullAccessCoversAllGrantsAndHonorsToolSwitchesAndRevocation() async throws {
+        let directory = root(); defer { try? FileManager.default.removeItem(at: directory) }
+        let server = profile(), legacy = profile(), transport = RecordingSSHTransport()
+        let accounts = SSHConnectionStore(directory: directory), store = MCPPolicyStore(directory: directory)
+        try accounts.insert(server); try accounts.insert(legacy)
+        var permissions = policy(legacy, execution: true)
+        SSHAccess.all.apply(id: server.id, to: &permissions)
+        // Exercise the wildcard separately from the compatibility grants for older runtimes.
+        permissions.ssh?.executionConnectionIDs.remove(server.id)
+        permissions.ssh?.fileReadConnectionIDs.remove(server.id)
+        permissions.ssh?.fileTransferConnectionIDs.remove(server.id)
+        permissions.ssh?.fileManagementConnectionIDs.remove(server.id)
+        try store.save(permissions)
+        let saved = try store.load()
+        #expect(MCPSSHGrant.allCases.allSatisfy { $0.permits(server.id, policy: saved) })
+        #expect(!MCPSSHGrant.fileTransfer.permits(legacy.id, policy: saved))
+        let runtime = MCPRuntime(directory: directory, sshTransport: transport)
+        let listed = try await runtime.call("querycraft_ssh_list_connections", arguments: [:])
+        let full = try #require(listed.arrayValue?.first { $0.objectValue?["connection_id"] == .string(server.id.uuidString) })
+        #expect(full.objectValue?["mcp_access"]?.objectValue?["all_permissions"] == true)
+        _ = try await runtime.call("querycraft_ssh_execute", arguments: args(server))
+        permissions.disabledTools.insert("ssh_execute"); try store.save(permissions)
+        await #expect(throws: MCPFailure.self) { _ = try await runtime.call("querycraft_ssh_execute", arguments: args(server)) }
+        permissions.disabledTools.remove("ssh_execute")
+        SSHAccess.denied.apply(id: server.id, to: &permissions)
+        try store.save(permissions)
+        #expect(MCPSSHGrant.allCases.allSatisfy { !$0.permits(server.id, policy: permissions) })
+        #expect(permissions.ssh?.allAccessConnectionIDs.isEmpty == true)
+        #expect(await transport.requests.count == 1)
+        await runtime.shutdown()
+    }
+
     @Test func executeRequiresAccountGrantToolEnabledAndConfirmationThroughBothRoutes() async throws {
         let directory = root(); defer { try? FileManager.default.removeItem(at: directory) }
         let profile = profile(), transport = RecordingSSHTransport()

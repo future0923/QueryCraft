@@ -20,6 +20,7 @@ final class ConnectionProfilesOutlineCoordinator:
     private var openSSH: ((SSHConnection) -> Void)?
     private var createSSH: (() -> Void)?
     private var editSSH: ((SSHConnection) -> Void)?
+    private var duplicateSSH: ((SSHConnection) -> Void)?
     private var deleteSSH: ((SSHConnection) -> Void)?
     private var moveSSH: ((SSHConnection, UUID?, UUID?) -> Void)?
     private var nodeCache: [String: ConnectionProfilesOutlineNode] = [:]
@@ -51,6 +52,7 @@ final class ConnectionProfilesOutlineCoordinator:
 
     func update(from view: ConnectionProfilesOutlineView) {
         openSSH = view.openSSH; createSSH = view.createSSH; editSSH = view.editSSH; deleteSSH = view.deleteSSH
+        duplicateSSH = view.duplicateSSH
         moveSSH = view.moveSSH
         openProfile = view.openProfile
         createProfile = view.createProfile
@@ -626,6 +628,9 @@ final class ConnectionProfilesOutlineCoordinator:
             addMenuItem(to: menu, title: AppCopy.current.text("在新窗口中打开", "Open in New Window"), systemImage: "terminal", action: #selector(openContextSSH))
             menu.addItem(.separator())
             addMenuItem(to: menu, title: AppCopy.current.text("编辑", "Edit"), systemImage: "pencil", action: #selector(editContextSSH))
+            if duplicateSSH != nil {
+                addMenuItem(to: menu, title: AppCopy.current.text("复制…", "Duplicate…"), systemImage: "plus.square.on.square", action: #selector(duplicateContextSSH))
+            }
             addMenuItem(to: menu, title: AppCopy.current.text("删除", "Delete"), systemImage: "trash", action: #selector(deleteContextSSH))
         case .profile:
             addMenuItem(
@@ -706,6 +711,7 @@ final class ConnectionProfilesOutlineCoordinator:
     @objc private func createContextSSH() { createSSH?() }
     @objc private func openContextSSH() { if case .ssh(let profile) = contextNode?.kind { openSSH?(profile) } }
     @objc private func editContextSSH() { if case .ssh(let profile) = contextNode?.kind { editSSH?(profile) } }
+    @objc private func duplicateContextSSH() { if case .ssh(let profile) = contextNode?.kind { duplicateSSH?(profile) } }
     @objc private func deleteContextSSH() { if case .ssh(let profile) = contextNode?.kind { deleteSSH?(profile) } }
 
     @objc private func openContextProfile() {

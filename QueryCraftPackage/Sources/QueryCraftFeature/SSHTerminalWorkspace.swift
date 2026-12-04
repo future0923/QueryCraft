@@ -103,6 +103,10 @@ final class SSHTerminalWorkspace {
         guard let current = accounts.profiles.first(where: { $0.id == profile.id }) else { return }
         editingConnection = SSHConnectionDraft(profile: current, policy: accounts.policy)
     }
+    func duplicateServer(_ profile: SSHConnection) {
+        guard let current = accounts.profiles.first(where: { $0.id == profile.id }) else { return }
+        editingConnection = SSHConnectionDraft(duplicating: current, policy: accounts.policy)
+    }
     var current: SSHTerminalSession? { sessions.first { $0.id == selection } }
     var hasActiveSessions: Bool { sessions.contains(where: \.isActive) }
     func openConnection(_ profile: SSHConnection) {
@@ -208,6 +212,7 @@ struct SSHTerminalWorkspaceView: View {
                             .contextMenu {
                                 Button(text("在新终端中连接", "Connect in new terminal")) { model.connect(profile) }
                                 Button(text("编辑连接…", "Edit connection…")) { model.editServer(profile) }
+                                Button(text("复制连接…", "Duplicate connection…")) { model.duplicateServer(profile) }
                             }
                             .onTapGesture(count: 2) { model.connect(profile) }
                     }

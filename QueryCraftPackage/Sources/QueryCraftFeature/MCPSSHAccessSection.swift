@@ -43,7 +43,16 @@ struct MCPSSHConnectionPermissionRow: View {
     private var permissionControl: some View {
         Picker(copy("访问权限", "Access"), selection: Binding(
             get: { access.access },
-            set: { value in model.updateSSHAccess(for: profile.id) { $0.access = value } }
+            set: { value in
+                model.updateSSHAccess(for: profile.id) { grants in
+                    if grants.access == .all && value != .all {
+                        grants.fileRead = false
+                        grants.fileTransfer = false
+                        grants.fileManagement = false
+                    }
+                    grants.access = value
+                }
+            }
         )) {
             ForEach(SSHAccess.allCases, id: \.self) { Text($0.title).tag($0) }
         }
@@ -71,9 +80,9 @@ struct MCPSSHConnectionPermissionRow: View {
                 .onExitCommand { scopePresented = false }
             }
             .onChange(of: access.access) { _, value in
-                if value == .denied { scopePresented = false }
+                if value == .denied || value == .all { scopePresented = false }
             }
-            .disabled(access.access == .denied)
+            .disabled(access.access == .denied || access.access == .all)
             .accessibilityLabel(copy("\(profile.name)文件范围", "\(profile.name) file scope"))
             Text(MCPPermissionSummary.sshScope(access))
                 .font(MCPSettingsType.detail).foregroundStyle(.secondary).lineLimit(1)

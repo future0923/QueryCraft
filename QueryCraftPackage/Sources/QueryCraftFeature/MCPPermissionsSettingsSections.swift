@@ -2,6 +2,7 @@ import SwiftUI
 
 struct MCPPermissionsSettingsSections: View {
     @Bindable var model: MCPSettingsModel
+    @AppStorage(SSHAccess.desktopDefaultKey) private var newDesktopSSHAccess = SSHAccess.denied
     @State private var confirmsRevocation = false
     @FocusState private var searchFocused: Bool
     private func copy(_ zh: String, _ en: String) -> String { AppCopy.current.text(zh, en) }
@@ -20,6 +21,18 @@ struct MCPPermissionsSettingsSections: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
         } header: { Text(copy("数据库连接范围", "Database connection scope")) }
         .id("permission-scope")
+        Section {
+            Picker(copy("新增 SSH 的默认 MCP 权限", "Default MCP access for new SSH connections"),
+                   selection: $newDesktopSSHAccess) {
+                ForEach(SSHAccess.allCases, id: \.self) { Text($0.title).tag($0) }
+            }.pickerStyle(.menu)
+            Text(copy("更改立即生效，适用于此设备上之后新建、导入或复制的 SSH。", "Changes take effect immediately for SSH connections you create, import, or duplicate on this device."))
+                .font(MCPSettingsType.detail).foregroundStyle(.secondary)
+            if newDesktopSSHAccess == .all {
+                Text(copy("包含命令执行、全部文件操作和今后新增的 SSH 权限。", "Includes command execution, all file operations, and future SSH permissions."))
+                    .font(MCPSettingsType.detail).foregroundStyle(.secondary)
+            }
+        } header: { Text(copy("SSH 默认权限", "SSH defaults")) }
         Section {
             if !model.policy.enabled {
                 HStack {

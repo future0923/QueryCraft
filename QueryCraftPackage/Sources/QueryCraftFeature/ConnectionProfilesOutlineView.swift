@@ -8,6 +8,7 @@ struct ConnectionProfilesOutlineView: NSViewRepresentable {
     var openSSH: ((SSHConnection) -> Void)? = nil
     var createSSH: (() -> Void)? = nil
     var editSSH: ((SSHConnection) -> Void)? = nil
+    var duplicateSSH: ((SSHConnection) -> Void)? = nil
     var deleteSSH: ((SSHConnection) -> Void)? = nil
     var moveSSH: ((SSHConnection, UUID?, UUID?) -> Void)? = nil
     let searchQuery: String

@@ -5,6 +5,7 @@ struct ConnectionProfilesPane: View {
     var openSSH: ((SSHConnection) -> Void)? = nil
     var createSSH: (() -> Void)? = nil
     var editSSH: ((SSHConnection) -> Void)? = nil
+    var duplicateSSH: ((SSHConnection) -> Void)? = nil
     var deleteSSH: ((SSHConnection) -> Void)? = nil
     let openProfile: (ConnectionProfile) -> Void
     let createProfile: (ConnectionGroup.ID?) -> Void
@@ -53,7 +54,8 @@ struct ConnectionProfilesPane: View {
                     ConnectionProfilesOutlineView(
                         groups: results.groups,
                         profiles: results.profiles,
-                        sshProfiles: sshProfiles, openSSH: openSSH, createSSH: createSSH, editSSH: editSSH, deleteSSH: deleteSSH,
+                        sshProfiles: sshProfiles, openSSH: openSSH, createSSH: createSSH, editSSH: editSSH,
+                        duplicateSSH: duplicateSSH, deleteSSH: deleteSSH,
                         moveSSH: { profile, groupID, beforeID in
                             Task {
                                 do { try await model.ssh?.service.move(profile, to: groupID, beforeID: beforeID); await model.ssh?.load() }

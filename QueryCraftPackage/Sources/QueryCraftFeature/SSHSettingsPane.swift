@@ -27,7 +27,7 @@ struct SSHConnectionEditor: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack {
-                Text(draft.original == nil ? copy("添加 SSH 服务器", "Add SSH server") : copy("配置 SSH 服务器", "Configure SSH server"))
+                Text(editorTitle)
                     .font(.headline)
                 Spacer()
             }.padding(20)
@@ -70,8 +70,11 @@ struct SSHConnectionEditor: View {
                             .font(.caption).foregroundStyle(.secondary)
                     }
                     if draft.authentication == .password || (draft.authentication == .privateKey && draft.keyHasPassphrase) {
+                        if draft.canReuseCopiedCredential {
+                            Toggle(copy("复用原连接的钥匙串凭据", "Reuse the original Keychain credential"), isOn: $draft.reuseCopiedCredential)
+                        }
                         SecureField(draft.authentication == .password ? copy("密码", "Password") : copy("私钥口令", "Key passphrase"),
-                            text: $draft.secret, prompt: Text(draft.retainsCredential ? copy("留空保留已保存的凭据", "Leave blank to keep the saved credential") : copy("输入后保存到钥匙串", "Saved to Keychain")))
+                            text: $draft.secret, prompt: Text(credentialPrompt))
                         Text(copy("凭据仅在本机录入与保存，MCP 根据连接 ID 取用。", "Credentials are entered and saved locally. MCP uses the connection ID to retrieve them."))
                             .font(.caption).foregroundStyle(.secondary)
                     }
@@ -105,10 +108,10 @@ struct SSHConnectionEditor: View {
             }.padding(16).frame(minHeight: 76)
         }
         .frame(width: 620, height: 730)
-        .onChange(of: draft.host) { draft.verifiedHost = false; draft.feedback = "" }
-        .onChange(of: draft.port) { draft.verifiedHost = false; draft.feedback = "" }
+        .onChange(of: draft.host) { endpointChanged() }
+        .onChange(of: draft.port) { endpointChanged() }
         .onChange(of: draft.fingerprint) { draft.verifiedHost = false; draft.feedback = "" }
-        .onChange(of: draft.jumpConnectionID) { draft.verifiedHost = false; draft.feedback = "" }
+        .onChange(of: draft.jumpConnectionID) { endpointChanged() }
         .onChange(of: draft.agentSocketPath) { draft.feedback = "" }
         .onChange(of: draft.authentication) { draft.secret = ""; draft.feedback = "" }
         .onChange(of: draft.keyHasPassphrase) { draft.secret = ""; draft.feedback = "" }
@@ -131,5 +134,25 @@ struct SSHConnectionEditor: View {
                 draft.keyPath = url.path
             } catch { draft.error = error.localizedDescription }
         }
+    }
+
+    private var editorTitle: String {
+        if draft.copySource != nil { return copy("复制 SSH 连接", "Duplicate SSH connection") }
+        if draft.original != nil { return copy("配置 SSH 服务器", "Configure SSH server") }
+        return copy("添加 SSH 服务器", "Add SSH server")
+    }
+
+    private var credentialPrompt: String {
+        if draft.canReuseCopiedCredential && draft.reuseCopiedCredential {
+            return copy("留空复用，或输入新凭据", "Leave blank to reuse, or enter a new credential")
+        }
+        if draft.retainsCredential { return copy("留空保留已保存的凭据", "Leave blank to keep the saved credential") }
+        return copy("输入后保存到钥匙串", "Saved to Keychain")
+    }
+
+    private func endpointChanged() {
+        if draft.copySource != nil { draft.fingerprint = "" }
+        draft.verifiedHost = false
+        draft.feedback = ""
     }
 }

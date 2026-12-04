@@ -49,6 +49,7 @@ struct SSHConnection: Codable, Equatable, Identifiable, Sendable {
 /// Separate from database grants: allConnections must never grant shell access.
 struct MCPSSHPolicy: Codable, Equatable, Sendable {
     var connectionIDs: Set<UUID> = []
+    var allAccessConnectionIDs: Set<UUID> = []
     var executionConnectionIDs: Set<UUID> = []
     var fileReadConnectionIDs: Set<UUID> = []
     var fileTransferConnectionIDs: Set<UUID> = []
@@ -59,10 +60,15 @@ struct MCPSSHPolicy: Codable, Equatable, Sendable {
         self.fileManagementConnectionIDs = fileManagementConnectionIDs
         self.fileReadConnectionIDs = fileReadConnectionIDs; self.fileTransferConnectionIDs = fileTransferConnectionIDs
     }
-    private enum CodingKeys: String, CodingKey { case connectionIDs, executionConnectionIDs, fileReadConnectionIDs, fileTransferConnectionIDs, fileManagementConnectionIDs }
+    func hasFullAccess(_ id: UUID) -> Bool {
+        connectionIDs.contains(id) && allAccessConnectionIDs.contains(id)
+    }
+
+    private enum CodingKeys: String, CodingKey { case connectionIDs, allAccessConnectionIDs, executionConnectionIDs, fileReadConnectionIDs, fileTransferConnectionIDs, fileManagementConnectionIDs }
     init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         connectionIDs = try c.decodeIfPresent(Set<UUID>.self, forKey: .connectionIDs) ?? []
+        allAccessConnectionIDs = try c.decodeIfPresent(Set<UUID>.self, forKey: .allAccessConnectionIDs) ?? []
         executionConnectionIDs = try c.decodeIfPresent(Set<UUID>.self, forKey: .executionConnectionIDs) ?? []
         fileReadConnectionIDs = try c.decodeIfPresent(Set<UUID>.self, forKey: .fileReadConnectionIDs) ?? []
         fileManagementConnectionIDs = try c.decodeIfPresent(Set<UUID>.self, forKey: .fileManagementConnectionIDs) ?? []

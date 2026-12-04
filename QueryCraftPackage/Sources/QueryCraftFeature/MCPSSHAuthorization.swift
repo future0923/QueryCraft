@@ -6,12 +6,14 @@ enum MCPSSHGrant: String, CaseIterable {
     case fileRead = "file_read", fileTransfer = "file_transfer", fileManagement = "file_management"
 
     func permits(_ id: UUID, policy: MCPPolicy) -> Bool {
-        switch self {
-        case .connection: policy.ssh?.connectionIDs.contains(id) == true
-        case .execution: policy.ssh?.executionConnectionIDs.contains(id) == true
-        case .fileRead: policy.ssh?.fileReadConnectionIDs.contains(id) == true
-        case .fileTransfer: policy.ssh?.fileTransferConnectionIDs.contains(id) == true
-        case .fileManagement: policy.ssh?.fileManagementConnectionIDs.contains(id) == true
+        guard let ssh = policy.ssh else { return false }
+        if ssh.hasFullAccess(id) { return true }
+        return switch self {
+        case .connection: ssh.connectionIDs.contains(id)
+        case .execution: ssh.executionConnectionIDs.contains(id)
+        case .fileRead: ssh.fileReadConnectionIDs.contains(id)
+        case .fileTransfer: ssh.fileTransferConnectionIDs.contains(id)
+        case .fileManagement: ssh.fileManagementConnectionIDs.contains(id)
         }
     }
 
@@ -50,7 +52,8 @@ extension MCPRuntime {
         })
         let execution = MCPToolCatalog.sshTaskReads.union(MCPToolCatalog.sshTaskWrites).union(["ssh_execute"])
         return .object([
-            "grants": .object(grants), "route_authorized": .bool(routeAuthorized),
+            "grants": .object(grants), "all_permissions": .bool(policy.ssh?.hasFullAccess(profile.id) == true),
+            "route_authorized": .bool(routeAuthorized),
             "effective_permissions": .object([
                 "execution": .bool(!allowed.isDisjoint(with: execution)),
                 "file_read": .bool(!allowed.isDisjoint(with: MCPToolCatalog.sshFileReads) || directions.contains("download")),

@@ -71,7 +71,8 @@ public struct ContentView: View {
                 ConnectionProfilesPane(
                     model: model,
                     openSSH: { SSHTerminalWindowController.show(connection: $0) },
-                    createSSH: { presentSSH() }, editSSH: { presentSSH($0) }, deleteSSH: { removingSSH = $0 },
+                    createSSH: { presentSSH() }, editSSH: { presentSSH($0) },
+                    duplicateSSH: { presentSSHCopy($0) }, deleteSSH: { removingSSH = $0 },
                     openProfile: openProfile,
                     createProfile: presentCreateConnection,
                     editProfile: presentEditConnection,
@@ -176,6 +177,11 @@ public struct ContentView: View {
     private func presentSSH(_ profile: SSHConnection? = nil) {
         guard let ssh = model.ssh else { return }
         sshDraft = SSHConnectionDraft(profile: profile, policy: ssh.policy)
+    }
+
+    private func presentSSHCopy(_ profile: SSHConnection) {
+        guard let ssh = model.ssh else { return }
+        sshDraft = SSHConnectionDraft(duplicating: profile, policy: ssh.policy)
     }
 
     private func presentCreateConnection(

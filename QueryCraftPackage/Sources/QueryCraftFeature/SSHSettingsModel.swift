@@ -44,6 +44,7 @@ final class SSHConnectionDraft: Identifiable {
     typealias Authentication = SSHAuthentication
     let id: UUID
     let original: SSHConnection?
+    let copySource: SSHConnection?
     var name: String
     var groupID: UUID?
     var host: String
@@ -55,6 +56,7 @@ final class SSHConnectionDraft: Identifiable {
     var agentSocketPath: String
     var jumpConnectionID: UUID?
     var keyHasPassphrase: Bool
+    var reuseCopiedCredential = true
     var secret = ""
     var verifiedHost: Bool
     var access: SSHAccess
@@ -65,18 +67,31 @@ final class SSHConnectionDraft: Identifiable {
     var busy = false
     var feedback = ""
     var error: String?
-    init(profile: SSHConnection? = nil, policy: MCPPolicy = MCPPolicy()) {
-        expectedAccess = profile.map { SSHAccountAccess(id: $0.id, policy: policy) }
-        original = profile; id = profile?.id ?? UUID(); groupID = profile?.groupID
-        name = profile?.name ?? ""; host = profile?.host ?? ""; port = String(profile?.port ?? 22)
+    convenience init(profile: SSHConnection? = nil, policy: MCPPolicy = MCPPolicy()) {
+        self.init(original: profile, copySource: nil, policy: policy)
+    }
+    convenience init(duplicating profile: SSHConnection, policy: MCPPolicy) {
+        self.init(original: nil, copySource: profile, policy: policy)
+    }
+    private init(original: SSHConnection?, copySource: SSHConnection?, policy: MCPPolicy) {
+        self.original = original; self.copySource = copySource
+        let profile = original ?? copySource
+        let savedAccess = original.map { SSHAccountAccess(id: $0.id, policy: policy) }
+        expectedAccess = savedAccess
+        id = original?.id ?? UUID(); groupID = profile?.groupID
+        name = copySource.map {
+            let title = AppCopy.current.text("\($0.name) 副本", "\($0.name) Copy")
+            return title.utf8.count <= 256 ? title : AppCopy.current.text("SSH 副本", "SSH Copy")
+        } ?? original?.name ?? ""
+        host = profile?.host ?? ""; port = String(profile?.port ?? 22)
         username = profile?.username ?? "root"; fingerprint = profile?.hostFingerprint ?? ""
         authentication = profile?.authenticationMethod ?? .password
         agentSocketPath = profile?.agentSocketPath ?? ""; jumpConnectionID = profile?.jumpConnectionID
         keyPath = profile?.privateKeyPath ?? ""; keyHasPassphrase = profile?.storesCredential ?? false
-        verifiedHost = profile != nil; access = profile.map { SSHAccess.current(id: $0.id, policy: policy) } ?? .denied
-        fileManagement = profile.map { policy.ssh?.fileManagementConnectionIDs.contains($0.id) == true } ?? false
-        fileRead = profile.map { policy.ssh?.fileReadConnectionIDs.contains($0.id) == true } ?? false
-        fileTransfer = profile.map { policy.ssh?.fileTransferConnectionIDs.contains($0.id) == true } ?? false
+        verifiedHost = profile != nil; access = savedAccess?.access ?? .denied
+        fileManagement = savedAccess?.fileManagement ?? false
+        fileRead = savedAccess?.fileRead ?? false
+        fileTransfer = savedAccess?.fileTransfer ?? false
     }
     func synchronizeAccess(service: SSHConnectionService) async {
         guard let expectedAccess, !busy else { return }
@@ -90,6 +105,13 @@ final class SSHConnectionDraft: Identifiable {
     var retainsCredential: Bool {
         original?.storesCredential == true && original?.authenticationMethod == authentication && (authentication == .password || original?.privateKeyPath == keyPath)
     }
+    var canReuseCopiedCredential: Bool {
+        guard let copySource, copySource.storesCredential, copySource.authenticationMethod == authentication else { return false }
+        return authentication == .password || copySource.privateKeyPath == keyPath
+    }
+    private var credentialSource: SSHConnection? {
+        reuseCopiedCredential && canReuseCopiedCredential ? copySource : nil
+    }
     func profile() throws -> SSHConnection {
         guard verifiedHost else { throw MCPFailure(AppCopy.current.text("请先核对并确认服务器指纹。", "Verify and confirm the host fingerprint first.")) }
         let profile = SSHConnection(id: id, name: name.trimmingCharacters(in: .whitespacesAndNewlines),
@@ -101,7 +123,7 @@ final class SSHConnectionDraft: Identifiable {
             agentSocketPath: authentication == .agent && !agentSocketPath.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? agentSocketPath.trimmingCharacters(in: .whitespacesAndNewlines) : nil,
             jumpConnectionID: jumpConnectionID, groupID: groupID, sortIndex: original?.sortIndex)
         try profile.validate()
-        guard !profile.storesCredential || !secret.isEmpty || retainsCredential else {
+        guard !profile.storesCredential || !secret.isEmpty || retainsCredential || credentialSource != nil else {
             throw MCPFailure(AppCopy.current.text("请输入密码或私钥口令。", "Enter a password or key passphrase."))
         }
         return profile
@@ -117,7 +139,8 @@ final class SSHConnectionDraft: Identifiable {
         defer { busy = false }
         do {
             let profile = try profile()
-            try await service.test(profile, secret: profile.storesCredential && !secret.isEmpty ? secret : nil)
+            try await service.test(profile, secret: profile.storesCredential && !secret.isEmpty ? secret : nil,
+                                   copyingCredentialFrom: profile.storesCredential ? credentialSource : nil)
             feedback = AppCopy.current.text("连接成功，服务器指纹及账号认证通过。", "Connected. Host fingerprint and account authentication verified.")
         } catch is CancellationError {} catch { self.error = error.localizedDescription }
     }
@@ -127,7 +150,8 @@ final class SSHConnectionDraft: Identifiable {
         do {
             let profile = try profile()
             try await service.save(profile, original: original, secret: profile.storesCredential && !secret.isEmpty ? secret : nil,
-                access: access, fileRead: fileRead, fileTransfer: fileTransfer, fileManagement: fileManagement, expectingAccess: expectedAccess)
+                access: original == nil ? nil : access, fileRead: fileRead, fileTransfer: fileTransfer, fileManagement: fileManagement,
+                expectingAccess: expectedAccess, copyingCredentialFrom: profile.storesCredential ? credentialSource : nil)
             secret = ""; return true
         } catch { self.error = error.localizedDescription; return false }
     }
