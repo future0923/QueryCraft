@@ -26,7 +26,7 @@ let package = Package(
         ),
         .package(
             url: "https://github.com/ChimeHQ/SwiftTreeSitter.git",
-            from: "0.25.0"
+            revision: "08ef81eb8620617b55b08868126707ad72bf754f"
         ),
         .package(
             url: "https://github.com/groue/GRDB.swift.git",

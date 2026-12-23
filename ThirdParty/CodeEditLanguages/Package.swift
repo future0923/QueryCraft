@@ -14,7 +14,7 @@ let package = Package(
     dependencies: [
         .package(
             url: "https://github.com/ChimeHQ/SwiftTreeSitter.git",
-            from: "0.9.0"
+            revision: "08ef81eb8620617b55b08868126707ad72bf754f"
         ),
     ],
     targets: [
