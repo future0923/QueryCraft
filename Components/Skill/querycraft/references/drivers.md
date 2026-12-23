@@ -16,7 +16,11 @@ Use `execute_redis_command` with an `arguments` string array so keys and values 
 
 Numeric selectors and saved/display names such as `8` and `DB 8` identify the same logical DB for scope and mode checks. `mcp_access` advertises canonical numeric names. If a legacy policy contains conflicting aliases for one DB, the stricter object mode wins; changing the selector's spelling cannot raise access.
 
-The server allows an explicit command set. Subscriptions, blocking commands, arbitrary Lua and session-state commands are unsupported capabilities. Do not attempt SELECT inside the command array; choose the DB using `database`. Ordinary supported writes require data-write/full access to that logical DB. FLUSHDB requires full access to that DB and explicit high-risk confirmation; FLUSHALL requires all-database scope, connection full access, every explicit DB override also full access, and confirmation.
+Built-in reads include `["INFO","server"]`, `["COMMAND","INFO","BF.INFO","DUMP"]`, `["BF.INFO","key"]` and `["DUMP","key"]`. These work independently of automatic command discovery. Redis may still reject a command through its ACL or lack the module. Check `reply.error` before interpreting results. Scoped INFO filters other databases’ keyspace rows and includes instance statistics.
+
+For other stateless reads such as `BF.EXISTS`, QueryCraft checks the command or subcommand flags with COMMAND INFO. If discovery fails, the target command is skipped. DUMP returns `reply.base64` and `reply.byte_count`, or a null reply for a missing key. It needs a binary-safe Redis driver and the encoded result must fit the MCP byte budget.
+
+Subscriptions, blocking commands, arbitrary Lua and session-state commands are unsupported. Choose the DB using `database`. Ordinary supported writes require data-write/full access to that logical DB. FLUSHDB requires full access to that DB and explicit high-risk confirmation. FLUSHALL requires all-database scope, connection full access, every explicit DB override also full access, and confirmation.
 
 ## Elasticsearch
 

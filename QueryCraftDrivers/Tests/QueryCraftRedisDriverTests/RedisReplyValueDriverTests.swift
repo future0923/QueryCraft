@@ -27,6 +27,17 @@ struct RedisReplyValueDriverTests {
     }
 
     @Test
+    func dumpEncodesOriginalBytesAndPreservesMissingKeysAndErrors() {
+        let bytes = Data([0, 255, 0x80, 65, 0])
+        #expect(RedisRawReplyValue.blob(bytes).dumpReply == .map([
+            .init(key: .simpleString("base64"), value: .bulkString(bytes.base64EncodedString())),
+            .init(key: .simpleString("byte_count"), value: .integer(5)),
+        ]))
+        #expect(RedisRawReplyValue.null.dumpReply == .null)
+        #expect(RedisRawReplyValue.error("NOPERM").dumpReply == .error("NOPERM"))
+    }
+
+    @Test
     func collectionContinuationsPreserveCursorProgressAndMatchCount() {
         let offset = OffsetContinuation(
             RedisCollectionContinuation(rawValue: "2400:2400:37")

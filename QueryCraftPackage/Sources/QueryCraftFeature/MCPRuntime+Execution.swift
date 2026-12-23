@@ -191,25 +191,9 @@ extension MCPRuntime {
         case "execute_redis_command":
             guard let redis = connection as? any RedisWorkspaceSession,
                   let arguments = args["arguments"]?.arrayValue?.compactMap(\.stringValue), !arguments.isEmpty else { throw MCPFailure("A Redis connection and arguments array are required.") }
-            let name = arguments[0].uppercased()
-            let reads: Set<String> = ["GET", "MGET", "TYPE", "TTL", "PTTL", "EXISTS", "SCAN", "HGET", "HMGET", "HSCAN", "HLEN", "LLEN", "LRANGE", "SCARD", "SSCAN", "SISMEMBER", "ZCARD", "ZRANGE", "ZSCAN", "XRANGE", "XLEN", "PING", "DBSIZE"]
-            let writes: Set<String> = ["SET", "SETEX", "PSETEX", "SETNX", "DEL", "UNLINK", "EXPIRE", "PEXPIRE", "PERSIST", "HSET", "HDEL", "LPUSH", "RPUSH", "LPOP", "RPOP", "SADD", "SREM", "ZADD", "ZREM", "INCR", "DECR", "XADD"]
-            let destructive = ["FLUSHDB", "FLUSHALL"].contains(name)
-            if destructive {
-                guard mode == .fullAccess, name == "FLUSHDB" || policy.permitsAllObjectWrites(profile) else {
-                    throw MCPFailure("Redis flush requires full access to every affected database.", code: .accessDenied)
-                }
-                guard args.flag("confirm_high_risk") else { throw MCPFailure("Redis flush requires confirm_high_risk=true.", code: .confirmationRequired) }
-            }
-            guard reads.contains(name) || writes.contains(name) || destructive else {
-                throw MCPFailure("This command is not supported by the stateless MCP Redis route. Select the logical DB with database; use supported bounded commands.", code: .unsupported)
-            }
-            guard reads.contains(name) || (mode != .readOnly && writes.contains(name)) || destructive else {
-                throw MCPFailure("Redis command is unavailable under the current MCP policy.", code: .accessDenied)
-            }
             guard let db = RedisLogicalDatabase.index(from: database) else { throw MCPFailure("Invalid Redis logical database.") }
-            let result = try await redis.executeRedisCommand(.init(source: arguments.joined(separator: " "), arguments: arguments), databaseIndex: db)
-            return .object(["reply": redisValue(result.reply), "truncated": .bool(redisTruncated(result.reply))])
+            return try await MCPRedisCommand.execute(arguments, on: redis, database: db, mode: mode, policy: policy,
+                                                     profile: profile, confirmed: args.flag("confirm_high_risk"))
         case "execute_milvus_request":
             guard profile.databaseType == .milvus,
                   let rest = connection as? any WorkspaceRequestExecutingSession else {
@@ -328,25 +312,6 @@ extension MCPRuntime {
     private func authorizeTopic(_ topic: String, profile: ConnectionProfile, policy: MCPPolicy) throws {
         if let allowed = policy.connectionRule(profile).allowedDatabases, !allowed.contains(topic) {
             throw MCPFailure("Topic is outside the authorized scope.", code: .accessDenied)
-        }
-    }
-    private func redisTruncated(_ value: RedisReplyValue) -> Bool {
-        switch value {
-        case .array(let a), .set(let a): a.count > 1000 || a.prefix(1000).contains(where: redisTruncated)
-        case .map(let a): a.count > 1000 || a.prefix(1000).contains { redisTruncated($0.key) || redisTruncated($0.value) }
-        default: false
-        }
-    }
-    private func redisValue(_ value: RedisReplyValue) -> MCPJSONValue {
-        switch value {
-        case .null: .null
-        case .simpleString(let s), .bulkString(let s): .string(s)
-        case .integer(let n): .string(String(n))
-        case .double(let n): .string(String(n))
-        case .boolean(let b): .bool(b)
-        case .array(let a), .set(let a): .array(a.prefix(1000).map(redisValue))
-        case .map(let a): .array(a.prefix(1000).map { .object(["key": redisValue($0.key), "value": redisValue($0.value)]) })
-        case .error(let s): .object(["error": .string(s)])
         }
     }
 }

@@ -160,6 +160,9 @@ actor PermissionDriverSession: RedisWorkspaceSession, WorkspaceRequestExecutingS
     var statements: [String] = []
     var configuredDatabases: [String?] = []
     var redisDatabases: [Int] = []
+    var redisCommands: [[String]] = []
+    private var redisReplies: [RedisReplyValue] = []
+    func queueRedisReplies(_ replies: [RedisReplyValue]) { redisReplies = replies }
     func recordDatabase(_ database: String?) { configuredDatabases.append(database) }
     var statementHook: (@Sendable (String) async throws -> Void)?
     func setStatementHook(_ hook: @escaping @Sendable (String) async throws -> Void) { statementHook = hook }
@@ -182,7 +185,9 @@ actor PermissionDriverSession: RedisWorkspaceSession, WorkspaceRequestExecutingS
     func fetchRedisKey(_ reference: RedisKeyReference, maximumElements: Int) async throws -> RedisKeyDetails { throw MCPFailure("unused") }
     func executeRedisCommand(_ invocation: RedisCommandInvocation, databaseIndex: Int) async throws -> RedisCommandResult {
         redisDatabases.append(databaseIndex)
-        writes += 1; return .init(invocation: invocation, reply: .simpleString("OK"), elapsedSeconds: 0)
+        redisCommands.append(invocation.arguments)
+        let reply = redisReplies.isEmpty ? RedisReplyValue.simpleString("OK") : redisReplies.removeFirst()
+        writes += 1; return .init(invocation: invocation, reply: reply, elapsedSeconds: 0)
     }
     func executeRequest(_ request: WorkspaceRequest) async throws -> WorkspaceRequestExecutionResult { throw MCPFailure("unused") }
     func executeRequest(_ request: WorkspaceRequest, policy: WorkspaceRequestExecutionPolicy) async throws -> WorkspaceRequestExecutionResult {

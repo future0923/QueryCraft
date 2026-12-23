@@ -70,7 +70,7 @@ Dev 使用独立的 `QueryCraftDev` 目录。更新使用当前桌面应用随�
 | --- | --- | --- |
 | MySQL / PostgreSQL | 数据库 | 表/视图、结构、SQL、批量执行、会话、事务、例程定义 |
 | Doris | 数据库 | 表/视图、结构、SQL、批量执行；不提供事务保证 |
-| Redis | 逻辑 DB 编号 | 键及结构、明确允许的读写命令；完整访问可显式确认清库 |
+| Redis | 逻辑 DB 编号 | 键及结构、内置及服务端确认的只读命令、受授权的写命令。完整访问可显式确认清库 |
 | Elasticsearch | 索引、别名或数据流名称 | 元数据、受权限约束的 REST 请求 |
 | Kafka | Topic 名称 | 结构、消息读取、发送、消费组和积压；读取不提交消费偏移 |
 
@@ -108,6 +108,18 @@ Dev 使用独立的 `QueryCraftDev` 目录。更新使用当前桌面应用随�
 视图、别名、函数以及服务端配置可能引用其他数据；需要严格隔离时应使用数据库侧最小权限账号。
 只读/数据读写模式对函数使用安全集合；完整访问允许授权命名空间中的受支持函数。显式越界/服务器文件函数、无法跟踪的会话控制和动态语句仍受限制；名单范围内的元数据发现使用专门工具，`plugin_tools` 无需先选库。DDL 在 MCP 事务中的限制属于驱动跟踪能力，不是缺少授权。
 Doris 没有与 MySQL / PostgreSQL 相同的事务只读保证。Elasticsearch 的指定索引完整访问支持建删索引、映射、设置和受支持的批处理；逐个核对 URL、批处理头中的对象权限，文档内名为 index/script/pipeline 的普通字段不会被当成权限指令。越界查询查找、ingest pipeline、编码路径和无法验证的路由仍受限制。Redis 不开放订阅、阻塞命令、任意 Lua 或连接状态控制；FLUSHDB 检查当前 DB，FLUSHALL 检查全部 DB 范围及每个对象覆盖。
+
+### Redis 只读命令
+
+用 `querycraft_execute_redis_command` 传入连接 ID、逻辑库和按参数拆分的字符串数组。例如查询 DB 8 上布隆过滤器的信息时，可以传入下面的参数。
+
+```json
+{"connection_id":"<连接 ID>","database":"8","arguments":["BF.INFO","example-key"]}
+```
+
+- `["INFO","server"]`、`["COMMAND","INFO","BF.INFO","DUMP"]`、`["BF.INFO","example-key"]` 和 `["DUMP","example-key"]` 可直接使用只读权限。服务端仍按自身版本、模块和 ACL 判断是否支持。只授权部分逻辑库时，`INFO` 保留实例级统计，过滤未授权库的 `dbN:` 行。
+- 其他查询用同一连接的 `COMMAND INFO` 核对命令或子命令的只读标志，例如 `BF.EXISTS` 和 `MEMORY USAGE`。若服务端禁止探测或无法确认是无状态只读操作，MCP 返回 `UNSUPPORTED_CAPABILITY`，不执行目标命令。内置查询不依赖探测。
+- `DUMP` 返回 `reply.base64` 和原始字节数 `reply.byte_count`。键不存在时 `reply` 为 `null`。旧驱动只能提供经过文本解码的数据时会提示更新驱动。Base64 编码后的结果受现有 MCP 结果字节上限约束，超限返回 `RESULT_TOO_LARGE`，不会返回残缺的序列化数据。
 
 ## 工具与结果
 

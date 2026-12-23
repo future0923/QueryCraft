@@ -148,10 +148,17 @@ actor RedisDriverWorkspaceSession: RedisTransactionalMutationSession,
         }
         let clock = ContinuousClock()
         let startedAt = clock.now
-        let reply = try await requireClient().execute(
-            invocation.arguments,
-            databaseIndex: databaseIndex
-        )
+        let client = try requireClient()
+        let reply: RedisReplyValue
+        if invocation.name == "DUMP" {
+            let raw = try await client.executeRaw(
+                invocation.arguments.map(RedisBinaryValue.init(utf8:)),
+                databaseIndex: databaseIndex
+            )
+            reply = raw.dumpReply
+        } else {
+            reply = try await client.execute(invocation.arguments, databaseIndex: databaseIndex)
+        }
         let duration = startedAt.duration(to: clock.now).components
         let elapsed = Double(duration.seconds)
             + Double(duration.attoseconds) / 1_000_000_000_000_000_000

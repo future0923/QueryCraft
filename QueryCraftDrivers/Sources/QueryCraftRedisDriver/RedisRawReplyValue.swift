@@ -47,6 +47,16 @@ indirect enum RedisRawReplyValue: Sendable {
         }
     }
 
+    // A serialized Redis value is binary even when the key contains plain text.
+    // Keep the API 5 reply types and distinguish this from older lossy bulk strings.
+    var dumpReply: RedisReplyValue {
+        guard case .blob(let data) = self else { return redisReplyValue }
+        return .map([
+            .init(key: .simpleString("base64"), value: .bulkString(data.base64EncodedString())),
+            .init(key: .simpleString("byte_count"), value: .integer(Int64(data.count))),
+        ])
+    }
+
     var redisReplyValue: RedisReplyValue {
         switch self {
         case let .status(value): .simpleString(value)
